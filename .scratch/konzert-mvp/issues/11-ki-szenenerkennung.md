@@ -1,6 +1,6 @@
 # 11 · KI-Szenenerkennung als Grundlage für den automatischen Schnitt
 
-Status: ready-for-agent
+Status: in-progress
 Blocked by: Keine
 Priorität: hoch
 
@@ -16,6 +16,22 @@ Der automatische Schnitt soll auf erkannten Szenen aufbauen: Musik, Ansage, Appl
 - Die Szenen sind auf der Zeitleiste nicht sichtbar. Der Benutzer kann sie weder prüfen noch korrigieren.
 - `MediaSignalAnalysis` liegt nur im Speicher (`_cachedAnalysis`) und wird nach jedem Neustart neu berechnet.
 - Kandidatensegmente richten sich nach dem Tempo des Presets. Sie liegen nicht zwingend auf erkannten Szenen- oder Tongrenzen.
+
+## Zielbild und Stand (2026-12-15)
+
+Der automatische Schnitt muss für jedes Ereignis funktionieren (Konzert, Urlaub, Geburtstag …), gekürzt und ungekürzt. Kameras können sich bewegen; ein Gesicht ist mal zu sehen, mal nicht. Deshalb keine festen Kamerarollen und keine manuellen Einstellungen pro Projekt, sondern Werte pro Kamera und Moment.
+
+Erledigt:
+- Sprache (Gedicht, Rede, Ansage) wird aus Silbenrhythmus und Pausen erkannt (`SpeechFeature`). Echtes Konzert: Lieder 0,00–0,11, Gedichte 0,58–0,81.
+- Signalanalyse wird gespeichert (Ticket 20). Regie und Szenenanalyse wählen automatisch ein Modell ohne Thinking.
+
+Befund: Sprachmodelle (qwen3-vl:8b, gemma3:12b) beurteilen nicht verlässlich, ob eine Kamera das Gesicht frontal zeigt (Fuji im Profil wurde meist als frontal eingestuft).
+
+Plan:
+- [ ] Lokale Gesichtserkennung (YuNet über ONNX Runtime) in der Signalanalyse: pro Kamera und Abtastbild ein Gesichtswert 0..1 (Größe, Sicherheit, Frontalität aus den Gesichtspunkten).
+- [ ] Kamerawahl im Smart-Schnitt und in der KI-Regie nutzt den Gesichtswert: bei Sprache stark, sonst als Zusatz zur Bildqualität. Wechselt das Gesicht in einer Kamera, folgt der Schnitt.
+- [ ] Die Gesichtsprüfung per Sprachmodell entfällt; das Modell bleibt für Bedeutung und Höhepunkte zuständig.
+- [ ] Tests: Frontalität aus Gesichtspunkten, Dekodierung der Modellausgabe, Kamerawahl bei wechselndem Gesicht; Gegenprobe mit dem echten Konzert.
 
 ## Abnahme
 

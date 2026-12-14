@@ -265,6 +265,7 @@ public static class SmartCutEngine
     {
         var covering = tracks.Where(t => t.Start <= startFrame && startFrame + 1 <= t.End).ToList();
         if (covering.Count == 0) return (null, 0);
+        var faceWeight = FaceWeighting.Weight(AiSceneCatalogBuilder.ClassifyAudioType(analysis, startFrame, endFrame));
 
         SafeVideoTrack? best = null;
         var bestScore = double.NegativeInfinity;
@@ -281,7 +282,8 @@ public static class SmartCutEngine
             var variety = (lastRecording is not null && track.Recording != lastRecording && visual >= 0.45)
                 ? preset.VarietyBonus
                 : 0.0;
-            var score = visual + variety + 0.10 * coverageRatio;
+            var face = FaceWeighting.Average(analysis, track.Recording, startFrame, checkEnd);
+            var score = visual + variety + 0.10 * coverageRatio + faceWeight * face;
 
             if (score > bestScore)
             {

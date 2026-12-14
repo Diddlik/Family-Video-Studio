@@ -775,42 +775,80 @@ public sealed class ConcertCoreTests : IDisposable
         Assert.All(scenes.Where(s => s.EndFrame <= 9 * 25 || s.StartFrame >= 21 * 25), s => Assert.Equal("music", s.AudioType));
     }
 
-    [Theory]
-    [InlineData("[\"V2\"]", 1)] // only the second camera sees the face: the model's side view V1 is replaced
-    [InlineData("[\"V1\",\"V2\"]", 0)] // both cameras see the face: the model may pick either, V1 stays
-    public async Task Poem_IsShownOnlyFromCamerasThatSeeTheFace(string faceCameras, int expectedRecording)
+    /// <summary>
+    /// Measured face visibility per camera and moment: camera 1 sees the speaker's face in the first half of the
+    /// poem, camera 2 in the second half (a moving camera, or the speaker turning). Camera 1 has the better image.
+    /// </summary>
+    private static MediaSignalAnalysis WithFaceTurningDuringPoem(ProjectDocument project, MediaSignalAnalysis signal)
     {
-        var (project, signal) = await PrepareAiProjectAsync(30, PoemBetweenSongs);
-        var speechPrompts = new List<string>();
-        var vision = new FakeOllamaClient((_, prompt, _) =>
+        var (rec1, rec2) = (project.Recordings[0].Id, project.Recordings[1].Id);
+        IReadOnlyList<VideoSample> Faces(string rec) => signal.VideoByRecording[rec].Select(v =>
         {
-            if (prompt.Contains("Standbilder derselben Kamera"))
-                return "{\"role\":\"side\",\"description\":\"Seitlich auf das Klavier\"}";
-            if (prompt.Contains("Gesicht zur Kamera"))
-            {
-                speechPrompts.Add(prompt);
-                var label = prompt.Contains("Kamera V1") ? "V1" : "V2";
-                return faceCameras.Contains(label) ? "{\"face\":\"front\"}" : "{\"face\":\"profile\"}";
-            }
-            if (prompt.Contains("Audio: speech"))
-                return "{\"activity\":\"Gedicht\",\"best_camera\":\"V2\",\"highlight\":0.8}";
-            return "{\"activity\":\"Klavierspiel\",\"best_camera\":\"V1\",\"highlight\":0.6}";
-        });
-        var catalog = await AiSceneCatalogBuilder.BuildAsync(project, signal, vision, "vision:1b");
+            var sec = v.Frame / 25.0;
+            var face = sec is < 10 or >= 20 ? 0.0 : (rec == rec1) == (sec < 15) ? 0.9 : 0.0;
+            return v with { Sharpness = rec == rec1 ? 0.9 : 0.5, Stability = 0.9, Exposure = 0.9, Score = rec == rec1 ? 0.9 : 0.6, FaceScore = face };
+        }).ToList();
+        return signal with
+        {
+            VideoByRecording = new Dictionary<string, IReadOnlyList<VideoSample>> { [rec1] = Faces(rec1), [rec2] = Faces(rec2) },
+        };
+    }
 
-        // The director model picks the side camera V1 everywhere.
+    private static double AverageFace(MediaSignalAnalysis signal, string rec, int start, int end)
+    {
+        var inRange = signal.VideoByRecording[rec].Where(v => v.Frame >= start && v.Frame < end).ToList();
+        return inRange.Count == 0 ? 0 : inRange.Average(v => v.FaceScore);
+    }
+
+    private static void AssertPoemFollowsTheFace(ProjectDocument project, MediaSignalAnalysis signal)
+    {
+        // The part of each shot that lies in the poem (10–20 s), ignoring slivers under one second.
+        var poemShots = project.Draft!.Video
+            .Where(v => v.Recording is not null)
+            .Select(v => (v.Recording, Start: Math.Max(v.StartFrame, 10 * 25), End: Math.Min(v.EndFrame, 20 * 25)))
+            .Where(p => p.End - p.Start >= 25)
+            .ToList();
+        Assert.NotEmpty(poemShots);
+        foreach (var shot in poemShots)
+        {
+            var other = project.Recordings.Select(r => r.Id).Single(id => id != shot.Recording);
+            Assert.True(
+                AverageFace(signal, shot.Recording!, shot.Start, shot.End) >= AverageFace(signal, other, shot.Start, shot.End),
+                $"Schnitt {shot.Start / 25.0:0.0}-{shot.End / 25.0:0.0} s zeigt die Kamera ohne Gesicht.");
+        }
+        Assert.True(poemShots.Any(v => v.Recording == project.Recordings[1].Id), // the face moved to camera 2
+            "Schnitte im Gedicht: " + string.Join(", ", poemShots.Select(v => $"{v.Start / 25.0:0.0}-{v.End / 25.0:0.0} {(v.Recording == project.Recordings[0].Id ? "K1" : "K2")}")));
+    }
+
+    [Fact]
+    public async Task SmartCut_PoemFollowsTheVisibleFace()
+    {
+        var (project, raw) = await PrepareAiProjectAsync(30, PoemBetweenSongs);
+        var signal = WithFaceTurningDuringPoem(project, raw);
+
+        SmartCutEngine.Apply(project, EditPreset.ById("concert-dynamic"), signal, null);
+
+        AssertPoemFollowsTheFace(project, signal);
+    }
+
+    [Fact]
+    public async Task AiDirector_PoemFollowsTheVisibleFace_EvenIfTheModelPrefersTheOtherCamera()
+    {
+        var (project, raw) = await PrepareAiProjectAsync(30, PoemBetweenSongs);
+        var signal = WithFaceTurningDuringPoem(project, raw);
+        var prompts = new List<string>();
         var director = new FakeOllamaClient((system, prompt, _) =>
         {
+            prompts.Add(prompt);
             Assert.Contains("Gesicht", system);
             var ids = System.Text.RegularExpressions.Regex.Matches(prompt, @"id=(\d+)").Select(m => m.Groups[1].Value);
             return "{\"decisions\":[" + string.Join(",", ids.Select(id => $"{{\"id\":{id},\"keep\":true,\"camera\":\"V1\",\"reason\":\"Modell\"}}")) + "]}";
         });
-        await AiDirectorEngine.ApplyAsync(project, EditPreset.ById("concert-dynamic"), signal, catalog, "", director, "text:1b");
 
-        Assert.Equal(2, speechPrompts.Count); // one question per camera image of the poem
-        var poem = project.Draft!.Video.Where(v => v.StartFrame < 19 * 25 && 11 * 25 < v.EndFrame).ToList();
-        Assert.NotEmpty(poem);
-        Assert.All(poem, v => Assert.Equal(project.Recordings[expectedRecording].Id, v.Recording));
+        await AiDirectorEngine.ApplyAsync(project, EditPreset.ById("concert-dynamic"), signal, null, "", director, "text:1b");
+
+        Assert.Matches(@"face=0\.[1-9]", string.Join("\n", prompts)); // the model sees the measured face values
+        AssertPoemFollowsTheFace(project, signal);
     }
 
     [Fact]
@@ -826,21 +864,4 @@ public sealed class ConcertCoreTests : IDisposable
         Assert.Null(AiSceneCatalogBuilder.TryLoadCached(_tempDir, project));
     }
 
-    [Fact]
-    public void FaceCameras_AreTheCamerasThatShowAFrontFaceInMostSpokenScenes()
-    {
-        // The Fuji shows a profile in two of three poems: one wrong "front" answer does not make it a face camera.
-        var votes = new List<(int Scene, string Camera, bool Front)>
-        {
-            (0, "V2", false), (0, "V3", true),
-            (1, "V1", true), (1, "V2", true), (1, "V3", true),
-            (2, "V2", false), (2, "V3", true),
-        };
-
-        var faces = AiSceneCatalogBuilder.FaceCamerasByMajority(votes);
-
-        Assert.Equal(["V3"], faces[0]);
-        Assert.Equal(["V1", "V3"], faces[1]);
-        Assert.Equal(["V3"], faces[2]);
-    }
 }

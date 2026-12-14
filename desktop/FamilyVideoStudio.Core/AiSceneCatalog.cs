@@ -7,7 +7,7 @@ namespace FamilyVideoStudio.Core;
 public sealed class AiSceneCatalog
 {
     /// <summary>2: scenes carry speech detected from syllable rhythm and pauses; older catalogs miss poems.</summary>
-    public const int CurrentFormatVersion = 4; // 4: face_cameras from one question per image and a majority over all spoken scenes
+    public const int CurrentFormatVersion = 4;
 
     [JsonPropertyName("format_version")]
     public int FormatVersion { get; set; }
@@ -65,10 +65,6 @@ public sealed class AiSceneEntry
 
     [JsonPropertyName("best_camera")]
     public string? BestCamera { get; set; }
-
-    /// <summary>In spoken scenes: every camera that shows the speaker's face from the front.</summary>
-    [JsonPropertyName("face_cameras")]
-    public List<string> FaceCameras { get; set; } = [];
 
     [JsonPropertyName("avoid_cameras")]
     public List<string> AvoidCameras { get; set; } = [];
@@ -213,7 +209,6 @@ public static class AiSceneCatalogBuilder
 
         // 2. Vision Analysis per Detected Scene (using each camera's sharpest/most stable frame!).
         var scenes = new List<AiSceneEntry>();
-        var speechImages = new List<(int Scene, string Camera, string Name, byte[] Jpeg)>();
         var camSummaryLines = string.Join("\n", cameras.Select(c => $"- {c.TrackLabel} ({c.Name}): {c.Description}"));
         for (var sIdx = 0; sIdx < detectedScenes.Count; sIdx++)
         {
@@ -243,8 +238,6 @@ public static class AiSceneCatalogBuilder
                 {
                     images.Add(bytes);
                     labels.Add($"{trackByRec[covering[k].RecordingId]} ({covering[k].Name})");
-                    if (audioType == "speech")
-                        speechImages.Add((scenes.Count, trackByRec[covering[k].RecordingId], covering[k].Name, bytes));
                 }
             }
 
@@ -306,41 +299,6 @@ public static class AiSceneCatalogBuilder
 
             scenes.Add(entry);
         }
-        // 3. Face cameras for spoken scenes: one simple question per image (small models judge single images far
-        //    better than comparisons), then a majority over all spoken scenes, because the cameras stand still.
-        var votes = new List<(int Scene, string Camera, bool Front)>();
-        for (var i = 0; i < speechImages.Count; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            var (sceneIdx, camera, name, jpeg) = speechImages[i];
-            progress?.Report(new AnalysisProgress(2, 2, $"KI-Gesichtsprüfung {i + 1}/{speechImages.Count}",
-                i / (double)speechImages.Count * 100.0, i, speechImages.Count));
-            var prompt =
-                $"Bild von Kamera {camera} ({name}). Schau auf die Person im Bild. Wie ist ihr Gesicht zur Kamera ausgerichtet? " +
-                "front = beide Augen und das ganze Gesicht sind zu sehen, die Person blickt ungefähr in Richtung Kamera. " +
-                "profile = Seitenansicht, nur ein Auge oder halbes Gesicht. back = Hinterkopf. none = keine Person. " +
-                "Antworte als JSON {\"face\":\"front|profile|back|none\"}";
-            try
-            {
-                var json = OllamaClient.ExtractJsonObject(await ollama.ChatJsonAsync(model, "Antworte ausschließlich als JSON.", prompt, [jpeg], ct));
-                if (json is null) continue;
-                using var doc = JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("face", out var fEl) && fEl.ValueKind == JsonValueKind.String)
-                    votes.Add((sceneIdx, camera, fEl.GetString() == "front"));
-            }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException)
-            {
-                // A single unanswered image just has no vote.
-            }
-        }
-        foreach (var (sceneIdx, faces) in FaceCamerasByMajority(votes))
-        {
-            var scene = scenes[sceneIdx];
-            scene.FaceCameras = faces;
-            if (faces.Count > 0 && (scene.BestCamera is null || !faces.Contains(scene.BestCamera)))
-                scene.BestCamera = faces[0];
-        }
-
         progress?.Report(new AnalysisProgress(2, 2, $"KI-Szenenanalyse fertig ({scenes.Count} Szenen)", 100, totalSeconds, totalSeconds));
 
         return new AiSceneCatalog
@@ -352,24 +310,6 @@ public static class AiSceneCatalogBuilder
             Cameras = cameras,
             Scenes = scenes,
         };
-    }
-
-    /// <summary>
-    /// Face cameras per spoken scene: a camera counts if it showed a front face in more than half of all its
-    /// images across the spoken scenes. One misjudged image does not turn a side camera into a face camera.
-    /// </summary>
-    public static Dictionary<int, List<string>> FaceCamerasByMajority(IReadOnlyList<(int Scene, string Camera, bool Front)> votes)
-    {
-        var frontCameras = votes
-            .GroupBy(v => v.Camera)
-            .Where(g => g.Count(v => v.Front) * 2 > g.Count())
-            .Select(g => g.Key)
-            .ToHashSet(StringComparer.Ordinal);
-        return votes
-            .GroupBy(v => v.Scene)
-            .ToDictionary(
-                g => g.Key,
-                g => g.Select(v => v.Camera).Where(frontCameras.Contains).Distinct().Order(StringComparer.Ordinal).ToList());
     }
 
     private static async Task<List<byte[]>> GrabCameraSampleFramesAsync(

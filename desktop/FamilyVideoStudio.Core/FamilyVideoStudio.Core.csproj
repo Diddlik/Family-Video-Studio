@@ -8,4 +8,11 @@
   <ItemGroup>
     <InternalsVisibleTo Include="FamilyVideoStudio.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Models\face_detection_yunet_2023mar.onnx" LogicalName="face_detection_yunet.onnx" />
+    <None Include="Models\face_detection_yunet.LICENSE" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+  </ItemGroup>
 </Project>

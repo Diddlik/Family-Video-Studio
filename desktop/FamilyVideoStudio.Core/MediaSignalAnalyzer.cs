@@ -43,7 +43,8 @@ public sealed record VideoSample(
     double Stability,
     double Exposure,
     double Score,
-    double SceneDelta = 0.0);
+    double SceneDelta = 0.0,
+    double FaceScore = 0.0);
 
 public sealed record MediaSignalAnalysis(
     string SyncDigest,
@@ -59,9 +60,12 @@ public static class MediaSignalAnalyzer
     private const int AudioBinFrames = 5; // 0.2s at 25fps
     private const int ThumbWidth = 128;
     private const int ThumbHeight = 72;
+    // Frames for face detection; the 128x72 thumbnails are box-averaged from them (factor 5 each way).
+    private const int FaceFrameWidth = ThumbWidth * 5;
+    private const int FaceFrameHeight = ThumbHeight * 5;
 
     /// <summary>Bump when the analysis method changes, so stored results from the old method are ignored.</summary>
-    private const int CacheFormatVersion = 2; // 2: speech feature from syllable rhythm and pauses
+    private const int CacheFormatVersion = 3; // 2: speech from syllable rhythm and pauses; 3: face score per video sample
 
     private sealed record CachedAnalysis(int FormatVersion, MediaSignalAnalysis Analysis);
 
@@ -253,36 +257,43 @@ public static class MediaSignalAnalyzer
         var totalSeconds = Math.Max(1.0, (report.EndFrame - report.StartFrame) / (double)report.Fps);
         var sampleIntervalSec = totalSeconds > 1800 ? 4.0 : (totalSeconds > 300 ? 2.0 : 1.0);
         var sampleFps = 1.0 / sampleIntervalSec;
-        var frameBytes = ThumbWidth * ThumbHeight;
+        var detector = FaceDetector.Shared;
 
         foreach (var src in eligible)
         {
             ct.ThrowIfCancellationRequested();
             var srcBaseDone = doneRecSec;
             var srcDur = Math.Max(0.1, src.Duration);
-            var raw = await ReadGrayThumbnailsStreamingAsync(
-                src.Path, src.Video!.StreamIndex, sampleFps,
-                bytesRead =>
-                {
-                    var framesRead = bytesRead / (double)frameBytes;
-                    var secInSrc = Math.Min(srcDur, framesRead * sampleIntervalSec);
-                    var cur = Math.Min(totalRecSec, srcBaseDone + secInSrc);
-                    progress?.Report(new AnalysisProgress(stepIndex, totalSteps, recordingName,
-                        cur / totalRecSec * 100.0, cur, totalRecSec));
-                }, ct);
+            using var thumbs = new MemoryStream();
+            var faceScores = new List<double>();
+            var thumb = new byte[ThumbWidth * ThumbHeight];
+            var framesRead = 0;
+            await ReadColorFramesAsync(src.Path, src.Video!.StreamIndex, sampleFps, frame =>
+            {
+                DownscaleToGrayThumb(frame, thumb);
+                thumbs.Write(thumb);
+                faceScores.Add(detector is null
+                    ? 0.0
+                    : FaceDetector.FaceScore(detector.Detect(frame, FaceFrameWidth, FaceFrameHeight), FaceFrameHeight));
+                framesRead++;
+                var cur = Math.Min(totalRecSec, srcBaseDone + Math.Min(srcDur, framesRead * sampleIntervalSec));
+                progress?.Report(new AnalysisProgress(stepIndex, totalSteps, recordingName,
+                    cur / totalRecSec * 100.0, cur, totalRecSec));
+            }, ct);
+            var raw = thumbs.ToArray();
 
             doneRecSec += srcDur;
             progress?.Report(new AnalysisProgress(stepIndex, totalSteps, recordingName,
                 Math.Min(100.0, doneRecSec / totalRecSec * 100.0), Math.Min(totalRecSec, doneRecSec), totalRecSec));
 
-            ExtractVideoSamplesFromRaw(raw, src, report.Fps, sampleIntervalSec, samples);
+            ExtractVideoSamplesFromRaw(raw, faceScores, src, report.Fps, sampleIntervalSec, samples);
         }
 
         return samples.OrderBy(s => s.Frame).ToList();
     }
 
     private static void ExtractVideoSamplesFromRaw(
-        byte[] raw, SyncSourceReport src, int fps, double sampleIntervalSec, List<VideoSample> samples)
+        byte[] raw, IReadOnlyList<double> faceScores, SyncSourceReport src, int fps, double sampleIntervalSec, List<VideoSample> samples)
     {
         var frameSize = ThumbWidth * ThumbHeight;
         var count = raw.Length / frameSize;
@@ -324,7 +335,7 @@ public static class MediaSignalAnalyzer
             var score = Math.Clamp(0.40 * s + 0.40 * st + 0.20 * ex, 0.0, 1.0);
             if (frames[i] >= src.Video.StartFrame && frames[i] < src.Video.EndFrame)
             {
-                samples.Add(new VideoSample(frames[i], s, st, ex, score, sceneDeltas[i]));
+                samples.Add(new VideoSample(frames[i], s, st, ex, score, sceneDeltas[i], i < faceScores.Count ? faceScores[i] : 0.0));
             }
         }
     }
@@ -424,18 +435,78 @@ public static class MediaSignalAnalyzer
             "-f", "s16le", "-"
         ], onBytes, ct);
 
-    private static Task<byte[]> ReadGrayThumbnailsStreamingAsync(
-        string path, int streamIndex, double sampleFps, Action<long> onBytes, CancellationToken ct)
+    /// <summary>
+    /// Reads sampled frames as BGR24 at 640x360 (aspect kept, padded) one at a time, so long files do not fill
+    /// memory. One decode serves the thumbnails and the face detection.
+    /// </summary>
+    private static async Task ReadColorFramesAsync(
+        string path, int streamIndex, double sampleFps, Action<byte[]> onFrame, CancellationToken ct)
     {
         var fpsStr = sampleFps.ToString("0.####", CultureInfo.InvariantCulture);
-        return RunFfmpegStreamingAsync([
-            "-nostdin", "-protocol_whitelist", "file",
+        var psi = new ProcessStartInfo("ffmpeg")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var a in new[]
+        {
+            "-v", "error", "-nostdin", "-protocol_whitelist", "file",
             "-i", path,
             "-map", $"0:{streamIndex}",
             "-an",
-            "-vf", $"fps={fpsStr},scale={ThumbWidth}:{ThumbHeight},format=gray",
-            "-f", "rawvideo", "-"
-        ], onBytes, ct);
+            "-vf", $"fps={fpsStr},scale={FaceFrameWidth}:{FaceFrameHeight}:force_original_aspect_ratio=decrease,pad={FaceFrameWidth}:{FaceFrameHeight}:(ow-iw)/2:(oh-ih)/2",
+            "-pix_fmt", "bgr24", "-f", "rawvideo", "-",
+        })
+        {
+            psi.ArgumentList.Add(a);
+        }
+
+        using var proc = Process.Start(psi)
+            ?? throw new InvalidOperationException("ffmpeg konnte nicht gestartet werden.");
+        using var reg = ct.Register(() => { try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { } });
+        var errTask = proc.StandardError.ReadToEndAsync(ct);
+        var frame = new byte[FaceFrameWidth * FaceFrameHeight * 3];
+        var stream = proc.StandardOutput.BaseStream;
+        while (true)
+        {
+            var filled = 0;
+            while (filled < frame.Length)
+            {
+                var read = await stream.ReadAsync(frame.AsMemory(filled), ct);
+                if (read == 0) break;
+                filled += read;
+            }
+            if (filled < frame.Length) break;
+            onFrame(frame);
+        }
+        await errTask;
+        await proc.WaitForExitAsync(ct);
+        ct.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>Box-averages a 640x360 BGR frame to the 128x72 gray thumbnail (BT.601 luma).</summary>
+    internal static void DownscaleToGrayThumb(ReadOnlySpan<byte> bgr, Span<byte> thumb)
+    {
+        const int f = 5;
+        for (var ty = 0; ty < ThumbHeight; ty++)
+        {
+            for (var tx = 0; tx < ThumbWidth; tx++)
+            {
+                var sum = 0;
+                for (var dy = 0; dy < f; dy++)
+                {
+                    var row = ((ty * f + dy) * FaceFrameWidth + tx * f) * 3;
+                    for (var dx = 0; dx < f; dx++)
+                    {
+                        var p = row + dx * 3;
+                        sum += 29 * bgr[p] + 150 * bgr[p + 1] + 77 * bgr[p + 2];
+                    }
+                }
+                thumb[ty * ThumbWidth + tx] = (byte)(sum / (256 * f * f));
+            }
+        }
     }
 
     private static async Task<byte[]> RunFfmpegStreamingAsync(string[] args, Action<long> onBytes, CancellationToken ct)

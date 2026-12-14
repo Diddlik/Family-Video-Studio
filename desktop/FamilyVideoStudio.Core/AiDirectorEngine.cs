@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
@@ -21,7 +22,6 @@ public static class AiDirectorEngine
         string AudioType,
         string Activity,
         string? VisionBestCamera,
-        IReadOnlyList<string> FaceCameras,
         double Highlight,
         bool ProtectedMusic,
         List<CameraOption> AvailableCameras);
@@ -32,7 +32,8 @@ public static class AiDirectorEngine
         string Name,
         int SourceIndex,
         int StreamIndex,
-        double VisualScore);
+        double VisualScore,
+        double FaceScore);
 
     private sealed record AiSegmentDecision(
         bool Keep,
@@ -252,6 +253,11 @@ public static class AiDirectorEngine
                         cutEnd = bestOnset.StartFrame;
                 }
 
+                // A moving camera or a turning person: end the shot where the face moves to another camera.
+                var faceSwitch = FaceWeighting.FirstFaceSwitch(
+                    analysis, project.Recordings.Select(r => r.Id).ToList(), pos, cutEnd, minFrames: 2 * fps, stepFrames: fps);
+                if (faceSwitch is int switchFrame) cutEnd = switchFrame;
+
                 var audioType = AiSceneCatalogBuilder.ClassifyAudioType(analysis, pos, cutEnd);
                 var mid = (pos + cutEnd) / 2;
                 var scene = catalog?.Scenes.FirstOrDefault(s => s.StartFrame <= mid && mid < s.EndFrame);
@@ -275,7 +281,8 @@ public static class AiDirectorEngine
                     if (covering is null) continue;
                     var visual = AverageScore(analysis, rec.Id, pos, cutEnd);
                     var (label, name) = trackByRec[rec.Id];
-                    available.Add(new CameraOption(rec.Id, label, name, covering.SourceIndex, covering.Video!.StreamIndex, visual));
+                    available.Add(new CameraOption(rec.Id, label, name, covering.SourceIndex, covering.Video!.StreamIndex, visual,
+                        FaceWeighting.Average(analysis, rec.Id, pos, cutEnd)));
                 }
 
                 // If no single source covers the full segment, trim cutEnd to the earliest covering source end.
@@ -297,7 +304,7 @@ public static class AiDirectorEngine
                             if (covering is null) continue;
                             var (label, name) = trackByRec[rec.Id];
                             available.Add(new CameraOption(rec.Id, label, name, covering.SourceIndex, covering.Video!.StreamIndex,
-                                AverageScore(analysis, rec.Id, pos, cutEnd)));
+                                AverageScore(analysis, rec.Id, pos, cutEnd), FaceWeighting.Average(analysis, rec.Id, pos, cutEnd)));
                         }
                     }
                 }
@@ -307,7 +314,7 @@ public static class AiDirectorEngine
 
                 candidates.Add(new CandidateSegment(
                     id++, pos, cutEnd, audioType, activity,
-                    scene?.BestCamera, audioType == "speech" ? scene?.FaceCameras ?? [] : [], scene?.Highlight ?? (audioType == "quiet" ? 0.25 : 0.65),
+                    scene?.BestCamera, scene?.Highlight ?? (audioType == "quiet" ? 0.25 : 0.65),
                     isProtectedMusic, available));
                 pos = cutEnd;
             }
@@ -344,7 +351,7 @@ public static class AiDirectorEngine
             cutRule + " " +
             "Wähle für 'camera' AUSSCHLIESSLICH eine Spur-Kennung (z.B. V1, V2, V3) aus der Liste 'available' des jeweiligen Segments. " +
             "Vermeide unnötige Hektik, folge dem Regiewunsch des Benutzers präzise und achte auf Bildqualität (q=0.0..1.0). " +
-            "Bei audio=speech wird ein Gedicht oder eine Ansage vorgetragen: wähle dort nur Kameras aus face (sie zeigen das Gesicht der sprechenden Person). Zwischen mehreren face-Kameras darf ruhig gewechselt werden, aber nie auf eine Seiten- oder Rückansicht. " +
+            "face (0..1) misst pro Kamera, wie gut gerade ein Gesicht frontal zu sehen ist. Bei audio=speech (Gedicht, Rede, Ansage) wähle eine Kamera mit hohem face-Wert; zwischen mehreren solchen Kameras darf gewechselt werden, nie auf eine Kamera ohne Gesicht. " +
             "Antworte ausschließlich als JSON-Objekt im Format: " +
             "{\"decisions\":[{\"id\":0,\"keep\":true,\"camera\":\"V1\",\"reason\":\"kurzer Grund max 8 Wörter\"}]}";
     }
@@ -377,11 +384,11 @@ public static class AiDirectorEngine
         {
             var t0 = (seg.StartFrame - originFrame) / (double)fps;
             var t1 = (seg.EndFrame - originFrame) / (double)fps;
-            var cams = string.Join(", ", seg.AvailableCameras.Select(c => $"{c.TrackLabel}({c.Name}, q={c.VisualScore:0.00})"));
+            var cams = string.Join(", ", seg.AvailableCameras.Select(c =>
+                $"{c.TrackLabel}({c.Name}, q={c.VisualScore.ToString("0.00", CultureInfo.InvariantCulture)}, face={c.FaceScore.ToString("0.0#", CultureInfo.InvariantCulture)})"));
             var bestHint = !string.IsNullOrWhiteSpace(seg.VisionBestCamera) ? $" | vision_tip={seg.VisionBestCamera}" : "";
             var musicTag = seg.ProtectedMusic ? " | protected_music=true" : "";
-            var faceTag = seg.FaceCameras.Count > 0 ? $" | face=[{string.Join(",", seg.FaceCameras)}]" : "";
-            sb.AppendLine($"id={seg.Id} | {t0:0.0}s-{t1:0.0}s | audio={seg.AudioType} | szene=\"{seg.Activity}\" | hl={seg.Highlight:0.00}{bestHint}{faceTag}{musicTag} | available=[{cams}]");
+            sb.AppendLine($"id={seg.Id} | {t0:0.0}s-{t1:0.0}s | audio={seg.AudioType} | szene=\"{seg.Activity}\" | hl={seg.Highlight:0.00}{bestHint}{musicTag} | available=[{cams}]");
         }
         return sb.ToString();
     }
@@ -419,13 +426,11 @@ public static class AiDirectorEngine
         }
     }
 
-    /// <summary>In a spoken scene with known face cameras, the other cameras are not offered.</summary>
+    /// <summary>In a spoken scene, cameras without a visible face are not offered if any camera shows one.</summary>
     private static CandidateSegment OnlyFaceCameras(CandidateSegment seg)
     {
-        if (seg.AudioType != "speech" || seg.FaceCameras.Count == 0) return seg;
-        var faces = seg.AvailableCameras
-            .Where(c => seg.FaceCameras.Any(f => f.Trim().Equals(c.TrackLabel, StringComparison.OrdinalIgnoreCase)))
-            .ToList();
+        if (seg.AudioType != "speech") return seg;
+        var faces = seg.AvailableCameras.Where(c => c.FaceScore >= FaceWeighting.SpeechFaceThreshold).ToList();
         return faces.Count > 0 ? seg with { AvailableCameras = faces } : seg;
     }
 
@@ -445,7 +450,8 @@ public static class AiDirectorEngine
 
         // Fallback to highest-scoring safe camera (preferring variety if quality is decent).
         return seg.AvailableCameras
-            .OrderByDescending(c => c.VisualScore + (lastRec is not null && c.RecordingId != lastRec && c.VisualScore >= 0.45 ? varietyBonus : 0.0))
+            .OrderByDescending(c => c.VisualScore + FaceWeighting.Weight(seg.AudioType) * c.FaceScore
+                + (lastRec is not null && c.RecordingId != lastRec && c.VisualScore >= 0.45 ? varietyBonus : 0.0))
             .First();
     }
 
