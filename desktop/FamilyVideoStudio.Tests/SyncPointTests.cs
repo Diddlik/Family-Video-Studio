@@ -132,14 +132,21 @@ public sealed class SyncPointTests : IDisposable
         Assert.Equal("Die gewählte Tonspur 7 ist nicht verfügbar.", reference.AudioError);
         Assert.Single(project.Synchronization.MasterAudio.Gaps);
 
-        // A new preferred source becomes the time base; manual points of the old base no longer apply.
+        // A new preferred source becomes the time base. As in the predecessor the sync settings stay;
+        // only the points of the new time base itself are ignored.
         AudioSyncEngine.SetMaster(project, side.Id);
-        Assert.All(project.SyncSettings!, s => Assert.Empty(s.Anchors));
+        Assert.Single(project.SyncSettings!.Single(s => s.Recording == side.Id).Anchors);
         Assert.Throws<InvalidOperationException>(() => AudioSyncEngine.SetSyncPoint(project, side.Id, sidePath, 1.0, 1.0));
         await AudioSyncEngine.SynchronizeProjectAsync(project);
         Assert.Equal(side.Id, project.Synchronization!.Master);
         Assert.Equal(stage.Id, project.Synchronization.SuggestedMaster);
         Assert.Equal("reference", project.Synchronization.Recordings[side.Id][0].Status);
+
+        // Back to the stage camera: the kept point places the side camera again.
+        AudioSyncEngine.SetMaster(project, stage.Id);
+        await AudioSyncEngine.SynchronizeProjectAsync(project);
+        Assert.Equal("manual", project.Synchronization!.Recordings[side.Id][0].Status);
+        Assert.Equal(2.0, project.Synchronization.Recordings[side.Id][0].OffsetSeconds, 6);
     }
 
     [Fact]

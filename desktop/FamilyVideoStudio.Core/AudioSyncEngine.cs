@@ -320,16 +320,15 @@ public static class AudioSyncEngine
         UpdateSetting(project, recordingId, path, s => s.AudioStream = streamIndex);
     }
 
-    /// <summary>Chooses the preferred audio source. A new time base discards all manual sync points.</summary>
+    /// <summary>
+    /// Chooses the preferred audio source. The sync settings stay, as in the predecessor: the synchronization
+    /// ignores the manual points of the new time base and uses them again when it stops being the time base.
+    /// </summary>
     public static void SetMaster(ProjectDocument project, string recordingId)
     {
         if (project.Recordings.All(r => r.Id != recordingId))
             throw new InvalidOperationException("Die bevorzugte Tonquelle muss eine vorhandene Aufnahme sein.");
-        if (project.Master == recordingId) return;
         project.Master = recordingId;
-        foreach (var setting in project.SyncSettings ?? [])
-            setting.Anchors = [];
-        PruneSettings(project);
     }
 
     private static SyncSetting? SettingFor(ProjectDocument project, string recordingId, string path) =>
