@@ -8,21 +8,24 @@ public static class ConcertExporter
 {
     private const int SampleRate = 48000;
 
-    public static async Task<FinalExportInfo> ExportMp4Async(
+    public static Task<FinalExportInfo> ExportMp4Async(
         ProjectDocument project,
         string projectsDirectory,
         int width = 1920,
         int height = 1080,
-        CancellationToken cancellationToken = default)
-    {
-        var report = project.Synchronization
-            ?? throw new InvalidOperationException("Das Projekt ist noch nicht synchronisiert.");
-        var draft = project.Draft
-            ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf.");
+        CancellationToken cancellationToken = default) =>
+        ExportMp4Async(project, projectsDirectory, width, height, afterRender: null, cancellationToken);
 
-        ConcertDraftValidator.RejectLegacyProject(project);
-        var approval = ConcertDraftEngine.RequireApprovedExport(project);
-        ConcertDraftValidator.Validate(project, draft);
+    /// <param name="afterRender">Test seam: runs after rendering, before the result is checked again and published.</param>
+    internal static async Task<FinalExportInfo> ExportMp4Async(
+        ProjectDocument project,
+        string projectsDirectory,
+        int width,
+        int height,
+        Func<CancellationToken, Task>? afterRender,
+        CancellationToken cancellationToken)
+    {
+        var (approval, draft, report) = RequireReviewedExport(project);
 
         var exportDir = Path.Combine(projectsDirectory, "Exporte", project.Id);
         Directory.CreateDirectory(exportDir);
@@ -45,6 +48,14 @@ public static class ConcertExporter
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
                 provisional
             ], cancellationToken);
+
+            // The originals or the approval may have changed while rendering, as in the predecessor
+            // (studio.py: approved_export after render_concert). The provisional file is deleted with the workspace.
+            if (afterRender is not null)
+                await afterRender(cancellationToken);
+            var recheck = RequireReviewedExport(project);
+            if (!ReferenceEquals(recheck.Draft, draft) || recheck.Approval.Digest != approval.Digest || recheck.Approval.Mode != approval.Mode)
+                throw new InvalidOperationException("Gib zuerst die aktuelle Schnittfassung frei.");
 
             File.Move(provisional, finalPath);
 
@@ -69,6 +80,17 @@ public static class ConcertExporter
                 try { Directory.Delete(workspace, recursive: true); } catch { }
             }
         }
+    }
+
+    /// <summary>
+    /// The full validator first (it also rejects projects of the predecessor), then the approval of exactly this draft,
+    /// in the order of the predecessor (studio.py: reviewed_draft, then the approval).
+    /// </summary>
+    private static (ExportApproval Approval, DraftDocument Draft, SyncReport Report) RequireReviewedExport(ProjectDocument project)
+    {
+        ConcertDraftValidator.Validate(project);
+        var approval = ConcertDraftEngine.RequireApprovedExport(project);
+        return (approval, project.Draft!, project.Synchronization!);
     }
 
     private static async Task<string> RenderVideoClipsAsync(

@@ -81,9 +81,11 @@ public sealed class ExportApprovalTests : IDisposable
         // E.g. a hand-edited project file: content changed, stored digest kept.
         project.Draft!.Brightness[Rec1] = 40;
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+        // The validator runs first, as in the predecessor, and already rejects the changed draft.
+        var ex = await Assert.ThrowsAsync<ConcertDraftValidationException>(
             () => ConcertExporter.ExportMp4Async(project, _tempDir, width: 320, height: 180));
-        Assert.Contains("frei", ex.Message);
+        Assert.Contains("aktuellen Projektfassung", ex.Message);
+        Assert.Null(project.FinalExport);
     }
 
     [Fact]

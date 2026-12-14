@@ -110,7 +110,55 @@ public sealed class ReviewFixTests : IDisposable
         Assert.Equal(ConcertDraftValidator.LegacyProjectMessage, ex.Message);
     }
 
+    // ---- Export: approval and validator are checked again after rendering ----
+
+    [Fact]
+    public async Task Export_WhenAnOriginalChangesDuringRendering_DeletesTheResultAndRejects()
+    {
+        var (cam1, cam2) = WriteCameras();
+        var project = Project(cam1, cam2);
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+
+        var ex = await Assert.ThrowsAsync<ConcertDraftValidationException>(() => ConcertExporter.ExportMp4Async(
+            project, _tempDir, 320, 180,
+            afterRender: _ => File.AppendAllTextAsync(cam2, "geändert"),
+            cancellationToken: default));
+
+        Assert.Contains("Synchronisiere erneut", ex.Message);
+        Assert.Null(project.FinalExport);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_tempDir, "Exporte"), "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task Export_WhenTheApprovalIsWithdrawnDuringRendering_Rejects()
+    {
+        var (cam1, cam2) = WriteCameras();
+        var project = Project(cam1, cam2);
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => ConcertExporter.ExportMp4Async(
+            project, _tempDir, 320, 180,
+            afterRender: _ => { project.ExportApproval = null; return Task.CompletedTask; },
+            cancellationToken: default));
+
+        Assert.Contains("frei", ex.Message);
+        Assert.Null(project.FinalExport);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_tempDir, "Exporte"), "*", SearchOption.AllDirectories));
+    }
+
     // ---- helpers ----
+
+    private (string Cam1, string Cam2) WriteCameras()
+    {
+        var cam1 = Path.Combine(_tempDir, "Bühne.mov");
+        var cam2 = Path.Combine(_tempDir, "Seite.mov");
+        foreach (var path in new[] { cam1, cam2 })
+            RunFfmpeg(["-f", "lavfi", "-i", "color=c=#646464:s=64x48:r=25", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                "-t", "6", "-c:v", "mpeg4", "-c:a", "pcm_s16le", path]);
+        return (cam1, cam2);
+    }
 
     private static void Reseal(ProjectDocument project)
     {
