@@ -4,7 +4,7 @@ Status: resolved
 Blocked by: Keine
 
 - [Spezifikation](../spec.md) (User Story 21, Implementierungsentscheidung „Regie und Validierung“)
-- Referenz: `validate_draft` in `family_video_studio/concert_draft.py` (bis [Ticket 18](18-python-entfernen.md))
+- Referenz (historisch, mit [Ticket 18](18-python-entfernen.md) entfernt): `validate_draft` in `family_video_studio/concert_draft.py`
 
 KI-Regie und Smart-Schnitt erzeugen Entwürfe automatisch. Ein unabhängiger Validator muss sie vor Vorschau und Export vollständig prüfen.
 
@@ -44,5 +44,5 @@ KI-Regie und Smart-Schnitt erzeugen Entwürfe automatisch. Ein unabhängiger Val
 
 Offene Punkte:
 - Projekte ohne `identity` (vor diesem Ticket synchronisiert) werden ohne Dateikennungsprüfung akzeptiert. Nach erneuter Synchronisation greift die Prüfung.
-- Vom Python-Vorläufer erzeugte Projekte haben anders berechnete Digests und werden als „gehört nicht zur aktuellen Projektfassung“ abgelehnt, bis sie neu synchronisiert sind.
+- (Erledigt mit Ticket 18: Meldung „Projekt aus älterer Version: bitte neu synchronisieren.“) Vom Python-Vorläufer erzeugte Projekte haben anders berechnete Digests und werden als „gehört nicht zur aktuellen Projektfassung“ abgelehnt, bis sie neu synchronisiert sind.
 - Die Dauerprüfung erlaubt einen Frame Toleranz, weil `AudioSyncEngine` Frame-Grenzen rundet.

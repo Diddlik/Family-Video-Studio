@@ -20,6 +20,7 @@ public static class ConcertExporter
         var draft = project.Draft
             ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf.");
 
+        ConcertDraftValidator.RejectLegacyProject(project);
         var approval = ConcertDraftEngine.RequireApprovedExport(project);
         ConcertDraftValidator.Validate(project, draft);
 

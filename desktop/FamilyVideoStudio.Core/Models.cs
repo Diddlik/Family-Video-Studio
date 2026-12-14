@@ -163,7 +163,16 @@ public sealed record SourceIdentity
     public long Size { get; init; }
 
     [JsonPropertyName("modified_utc_ticks")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public long ModifiedUtcTicks { get; init; }
+
+    /// <summary>Fields of other writers, e.g. the Python predecessor (device, inode, modified_ns, changed_ns). Kept on save.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; init; }
+
+    /// <summary>True for an identity written by the Python predecessor, which the desktop app cannot check.</summary>
+    [JsonIgnore]
+    public bool IsLegacy => ModifiedUtcTicks == 0 && Extra?.ContainsKey("modified_ns") == true;
 
     /// <summary>Current identity of a regular file, or null if it is not available.</summary>
     public static SourceIdentity? TryRead(string path)

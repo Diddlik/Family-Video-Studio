@@ -38,3 +38,9 @@ Leitplanken:
 - Die Desktop-App entsteht unter `desktop/` als eigenständige .NET-8-Solution (`FamilyVideoStudio.Desktop` + `FamilyVideoStudio.Core` + Unit-Tests).
 - [Ticket 10](../../.scratch/konzert-mvp/issues/10-windows-desktop-avalonia.md) setzt zunächst den nativen Schnitt-Monitor mit `libmpv`-EDL-Wiedergabe, Skia-Zeitleiste (Anfang/Ende/Mitte schneiden, Undo, Musikschutz), Live-Helligkeitsausgleich und FFmpeg-Finalexport für bestehende Projekte um.
 - Das bisherige Python-CLI-/Browser-Studio bleibt vorerst im Repository erhalten, bis auch Projektanlage und Audio-Synchronisation vollständig nativ in der Desktop-App abgedeckt sind.
+
+## Abschluss (2026-12-14)
+
+Die Desktop-App deckt die fachlichen Regeln des Vorläufers ab: Exportfreigabe ([Ticket 15](../../.scratch/konzert-mvp/issues/15-exportfreigabe-desktop.md)), Konzertprofil-Validator ([Ticket 16](../../.scratch/konzert-mvp/issues/16-validator-desktop.md)) sowie manuelle Synchronpunkte und Ersatzton ([Ticket 17](../../.scratch/konzert-mvp/issues/17-synchronisation-desktop.md)). Mit [Ticket 18](../../.scratch/konzert-mvp/issues/18-python-entfernen.md) sind das Python-CLI-/Browser-Studio, seine Tests und `requirements.txt` aus dem Repository entfernt. Zur Laufzeit ist keine Python-Umgebung mehr nötig.
+
+Mit Python angelegte Projekte öffnen sich weiter, und beim Speichern bleiben alle Felder erhalten. Ihre Digests und Dateikennungen sind anders berechnet. Deshalb melden Vorschau, Freigabe und Export „Projekt aus älterer Version: bitte neu synchronisieren.“ Nach einer Synchronisation in der Desktop-App ist das Projekt voll nutzbar. Ein Test mit einer vom Python-Code erzeugten Projektdatei (`desktop/FamilyVideoStudio.Tests/Fixtures/python-konzertprojekt.json`) sichert das ab.

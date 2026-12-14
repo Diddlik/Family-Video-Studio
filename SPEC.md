@@ -49,8 +49,8 @@ Der Benutzer prüft die Vorschau, korrigiert Synchronpunkte oder Perspektiven un
 
 ## Implementierungsentscheidungen
 
-- **Erste Etappe.** Ein lokaler Kommandozeilenprototyp mit Python und FFmpeg inventarisiert die tatsächlichen Quelldateien, prüft Zeitbasis und gemeinsame Audioabschnitte und rendert eine kurze Multicam-Vorschau. Der Konzert-MVP folgt nach diesem Nachweis.
-- **Betriebsmodell.** Import, Analyse, Regie, Vorschau und Export laufen lokal unter Windows. Die Bedienoberfläche ist eine native Windows-Desktop-App in C# / .NET mit Avalonia UI und `libmpv` ([ADR 0002](docs/adr/0002-windows-desktop-avalonia-libmpv.md)). Das Python-CLI-/Browser-Studio war der Vorläufer und wird abgelöst.
+- **Plattform.** Die Anwendung ist in C# / .NET 8 geschrieben und nutzt FFmpeg für Analyse, Synchronisation und Export. Ein früherer Kommandozeilen- und Browser-Prototyp in Python diente als erster Nachweis und ist entfernt ([Ticket 18](.scratch/konzert-mvp/issues/18-python-entfernen.md)).
+- **Betriebsmodell.** Import, Analyse, Regie, Vorschau und Export laufen lokal unter Windows. Die Bedienoberfläche ist eine native Windows-Desktop-App in C# / .NET mit Avalonia UI und `libmpv` ([ADR 0002](docs/adr/0002-windows-desktop-avalonia-libmpv.md)).
 - **Medienzugriff.** Die Quelldateien bleiben unverändert auf der Freigabe. Die Regie arbeitet mit registrierten Medienreferenzen und strukturierten Schnittvorschlägen. Die Anwendung kontrolliert den Dateizugriff und die Renderoperationen.
 - **Aufnahmen und Zeitbezug.** Aufnahme und Quelldatei werden getrennt erfasst. Der Import schlägt die Reihenfolge innerhalb der Aufnahme vor und lässt sie korrigieren. Audio-Korrelation liefert Synchronpunkte. Bei langen Aufnahmen wird Drift über mehrere Anker geprüft und bei Bedarf ausgeglichen. Der Benutzer kann Synchronpunkte korrigieren.
 - **Master-Ton.** Die Anwendung schlägt eine bevorzugte Tonquelle vor. Ein Aussetzer kann durch einen synchronen, ausdrücklich bestätigten Abschnitt einer anderen Aufnahme überbrückt werden. Ein Wechsel der Bildperspektive löst keinen Tonwechsel aus.

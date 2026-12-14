@@ -39,8 +39,11 @@ public static class ConcertDraftValidator
     private static readonly HashSet<string> TrimmableKinds = ["announcement", "applause", "break"];
     private static readonly HashSet<string> SafeSync = ["reference", "aligned", "manual"];
 
+    public const string LegacyProjectMessage = "Projekt aus älterer Version: bitte neu synchronisieren.";
+
     public static void Validate(ProjectDocument project, DraftDocument? draft = null)
     {
+        RejectLegacyProject(project);
         draft ??= project.Draft ?? throw new ConcertDraftValidationException("Erstelle zuerst einen Schnittentwurf.");
         var report = RequireTimeline(project);
 
@@ -54,6 +57,17 @@ public static class ConcertDraftValidator
         ValidateBrightness(draft.Brightness, project);
         ValidateAudio(draft.Audio, keep, report, sources);
         ValidateWarnings(draft);
+    }
+
+    /// <summary>True if the synchronization was computed by the Python predecessor. Its digests and file identities differ.</summary>
+    public static bool IsLegacyProject(ProjectDocument project) =>
+        project.Synchronization?.Recordings.Values.Any(sources => sources.Any(s => s.Identity?.IsLegacy == true)) == true;
+
+    /// <summary>Rejects a project synchronized by the Python predecessor with a clear request to synchronize again.</summary>
+    public static void RejectLegacyProject(ProjectDocument project)
+    {
+        if (IsLegacyProject(project))
+            throw new ConcertDraftValidationException(LegacyProjectMessage);
     }
 
     private static SyncReport RequireTimeline(ProjectDocument project)

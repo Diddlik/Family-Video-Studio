@@ -1,5 +1,7 @@
 # Family Video Studio
 
+> Historisches Ausgangskonzept. Plattform und Bedienform sind inzwischen entschieden: eine native Windows-Desktop-App in C# / .NET ([ADR 0002](docs/adr/0002-windows-desktop-avalonia-libmpv.md), [SPEC.md](SPEC.md)). Die hier genannten Python-Komponenten gehören nicht mehr zum Projekt.
+
 ## 1. Vision und Zielsetzung
 
 Eine selbst gehostete, agentengesteuerte Anwendung, die private Familienvideos analysiert und daraus automatisch hochwertige, nachvollziehbare und nachbearbeitbare Filme erstellt. Der Benutzer beschreibt das gewünschte Ergebnis in natürlicher Sprache, prüft einen Schnittentwurf und exportiert den Film. Originaldateien bleiben unverändert.

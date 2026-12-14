@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "id": "a1530067b8bf48a6bde0c9baa81106c4",
+  "name": "Konzert",
+  "profile": "konzert",
+  "recordings": [
+    {
+      "id": "ab66b0122484426b9e98a0598c1e30d2",
+      "name": "Kamera 1",
+      "sources": [
+        "{MEDIA}\\Bühne.mov"
+      ]
+    },
+    {
+      "id": "e4f16831f2e04879b5569e4fd3eac3cf",
+      "name": "Kamera 2",
+      "sources": [
+        "{MEDIA}\\Seite.mov"
+      ]
+    }
+  ],
+  "master": "ab66b0122484426b9e98a0598c1e30d2",
+  "revision": 3,
+  "sync_settings": [],
+  "synchronization": {
+    "fps": 25,
+    "master": "ab66b0122484426b9e98a0598c1e30d2",
+    "suggested_master": "ab66b0122484426b9e98a0598c1e30d2",
+    "recordings": {
+      "ab66b0122484426b9e98a0598c1e30d2": [
+        {
+          "source_index": 0,
+          "path": "{MEDIA}\\Bühne.mov",
+          "status": "reference",
+          "video": {
+            "stream_index": 0,
+            "start_frame": 0,
+            "end_frame": 225
+          },
+          "audio": {
+            "stream_index": 1,
+            "start_frame": 0,
+            "end_frame": 225
+          },
+          "identity": {
+            "device": 5532261533797217996,
+            "inode": 281474977435152,
+            "size": 151518,
+            "modified_ns": 1797252505216998900,
+            "changed_ns": 1797252505191539800
+          },
+          "duration": 9.0,
+          "audio_streams": [
+            1
+          ],
+          "offset_seconds": 0.0,
+          "rate": 1.0
+        }
+      ],
+      "e4f16831f2e04879b5569e4fd3eac3cf": [
+        {
+          "source_index": 0,
+          "path": "{MEDIA}\\Seite.mov",
+          "status": "aligned",
+          "video": {
+            "stream_index": 0,
+            "start_frame": 50,
+            "end_frame": 175
+          },
+          "audio": {
+            "stream_index": 1,
+            "start_frame": 50,
+            "end_frame": 175
+          },
+          "identity": {
+            "device": 5532261533797217996,
+            "inode": 281474977435153,
+            "size": 84810,
+            "modified_ns": 1797252505281466100,
+            "changed_ns": 1797252505258931200
+          },
+          "duration": 5.0,
+          "audio_streams": [
+            1
+          ],
+          "offset_seconds": 2.0,
+          "rate": 1.0,
+          "anchors": [
+            {
+              "source_seconds": 1.49,
+              "project_seconds": 3.49,
+              "correlation": 0.987
+            },
+            {
+              "source_seconds": 1.73,
+              "project_seconds": 3.73,
+              "correlation": 1.0
+            },
+            {
+              "source_seconds": 1.99,
+              "project_seconds": 3.99,
+              "correlation": 1.0
+            },
+            {
+              "source_seconds": 2.23,
+              "project_seconds": 4.23,
+              "correlation": 1.0
+            },
+            {
+              "source_seconds": 2.49,
+              "project_seconds": 4.49,
+              "correlation": 1.0
+            },
+            {
+              "source_seconds": 2.75,
+              "project_seconds": 4.75,
+              "correlation": 1.0
+            },
+            {
+              "source_seconds": 2.99,
+              "project_seconds": 4.99,
+              "correlation": 1.0
+            },
+            {
+              "source_seconds": 3.25,
+              "project_seconds": 5.25,
+              "correlation": 1.0
+            },
+            {
+              "source_seconds": 3.51,
+              "project_seconds": 5.51,
+              "correlation": 1.0
+            }
+          ]
+        }
+      ]
+    },
+    "master_timeline_complete": true,
+    "start_frame": 0,
+    "end_frame": 225,
+    "duration_frames": 225,
+    "master_audio": {
+      "segments": [
+        {
+          "recording": "ab66b0122484426b9e98a0598c1e30d2",
+          "source_index": 0,
+          "stream_index": 1,
+          "start_frame": 0,
+          "end_frame": 225,
+          "kind": "reference"
+        }
+      ],
+      "gaps": []
+    }
+  },
+  "draft": {
+    "sync_digest": "f0c652f0ccd720743ff40fc79c5f6fa2b8f4bd50f6a33d292bc8de9f84db7494",
+    "direction": {
+      "prompt": "Bevorzuge Kamera 2 und wechsle alle 2 Sekunden.",
+      "preferred": [
+        "e4f16831f2e04879b5569e4fd3eac3cf"
+      ],
+      "restricted": false,
+      "shot_frames": 50
+    },
+    "sections": [
+      {
+        "start_frame": 0,
+        "end_frame": 225,
+        "kind": "protected"
+      }
+    ],
+    "cuts": [],
+    "brightness": {},
+    "video": [
+      {
+        "start_frame": 0,
+        "end_frame": 50,
+        "recording": "ab66b0122484426b9e98a0598c1e30d2",
+        "source_index": 0,
+        "stream_index": 0
+      },
+      {
+        "start_frame": 50,
+        "end_frame": 100,
+        "recording": "e4f16831f2e04879b5569e4fd3eac3cf",
+        "source_index": 0,
+        "stream_index": 0
+      },
+      {
+        "start_frame": 100,
+        "end_frame": 150,
+        "recording": "ab66b0122484426b9e98a0598c1e30d2",
+        "source_index": 0,
+        "stream_index": 0
+      },
+      {
+        "start_frame": 150,
+        "end_frame": 175,
+        "recording": "e4f16831f2e04879b5569e4fd3eac3cf",
+        "source_index": 0,
+        "stream_index": 0
+      },
+      {
+        "start_frame": 175,
+        "end_frame": 225,
+        "recording": "ab66b0122484426b9e98a0598c1e30d2",
+        "source_index": 0,
+        "stream_index": 0
+      }
+    ],
+    "audio": [
+      {
+        "start_frame": 0,
+        "end_frame": 225,
+        "recording": "ab66b0122484426b9e98a0598c1e30d2",
+        "source_index": 0,
+        "stream_index": 1
+      }
+    ],
+    "warnings": [],
+    "digest": "9872516acf8f1113fe3e37b58bb35fdbbf47def41a5bc5b48da50bd12efa4d9f"
+  }
+}

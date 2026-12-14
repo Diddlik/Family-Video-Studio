@@ -1,10 +1,10 @@
 # Konzert-MVP
 
-Die maßgebliche Spezifikation steht in [SPEC.md](../../SPEC.md). Die Bedienoberfläche ist seit [ADR 0002](../../docs/adr/0002-windows-desktop-avalonia-libmpv.md) die native Windows-Desktop-App unter `desktop/`. Das Python-CLI-/Browser-Studio ist ein Vorläufer und wird mit [Ticket 18](issues/18-python-entfernen.md) entfernt.
+Die maßgebliche Spezifikation steht in [SPEC.md](../../SPEC.md). Die Bedienoberfläche ist seit [ADR 0002](../../docs/adr/0002-windows-desktop-avalonia-libmpv.md) die native Windows-Desktop-App unter `desktop/`. Das Python-CLI-/Browser-Studio war ein Vorläufer und ist mit [Ticket 18](issues/18-python-entfernen.md) entfernt.
 
-## Abgeschlossen im Python-Vorläufer
+## Abgeschlossen im Python-Vorläufer (historisch)
 
-Diese Tickets wurden im Python-CLI-/Browser-Studio umgesetzt. Die fachlichen Regeln gelten weiter. Lücken der Desktop-App gegenüber diesen Tickets stehen in den offenen Tickets 15–17.
+Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgesetzt. Ihre Verweise auf Python-Dateien, Befehle und Browser-Bedienelemente sind historisch. Die fachlichen Regeln gelten weiter und sind mit den Tickets 15–17 in der Desktop-App umgesetzt.
 
 - [01 · CLI-Prototyp mit synthetischen Aufnahmen](issues/01-cli-prototyp.md)
 - [02 · CLI-Abnahme am realen Konzert](issues/02-reale-abnahme.md)
