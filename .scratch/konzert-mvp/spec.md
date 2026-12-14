@@ -20,13 +20,14 @@ Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgeset
 
 - [10 · Windows-Desktop-App mit Avalonia UI und `libmpv`](issues/10-windows-desktop-avalonia.md)
 
+- [15 · Exportfreigabe in der Desktop-App](issues/15-exportfreigabe-desktop.md)
+- [16 · Vollständiger Konzertprofil-Validator in C#](issues/16-validator-desktop.md)
+- [17 · Manuelle Synchronpunkte und Ersatzton in der Desktop-App](issues/17-synchronisation-desktop.md)
+- [18 · Python-Vorläufer entfernen](issues/18-python-entfernen.md)
+
 ## Offen, nach Priorität
 
 - [11 · KI-Szenenerkennung als Grundlage für den automatischen Schnitt](issues/11-ki-szenenerkennung.md)
 - [12 · Kameraperspektive auf der Zeitleiste schnell tauschen](issues/12-kamerawechsel-zeitleiste.md)
 - [13 · Zeitleiste: Bedienung und Leistung](issues/13-zeitleiste-ui-ux.md)
 - [14 · Regie-Prompts als Vorlage speichern und Verlauf](issues/14-prompt-vorlagen-verlauf.md)
-- [15 · Exportfreigabe in der Desktop-App](issues/15-exportfreigabe-desktop.md)
-- [16 · Vollständiger Konzertprofil-Validator in C#](issues/16-validator-desktop.md)
-- [17 · Manuelle Synchronpunkte und Ersatzton in der Desktop-App](issues/17-synchronisation-desktop.md)
-- [18 · Python-Vorläufer entfernen](issues/18-python-entfernen.md)
