@@ -1,6 +1,6 @@
 # 17 · Manuelle Synchronpunkte und Ersatzton in der Desktop-App
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: Keine
 
 - [Spezifikation](../spec.md) (User Stories 9–13)
@@ -17,8 +17,18 @@ Blocked by: Keine
 
 ## Abnahme
 
-- [ ] Unsichere Quelldateien sind auf der Zeitleiste markiert, mit Grund im Tooltip.
-- [ ] Synchronpunkte lassen sich setzen: Abspielkopf in Projektzeit plus Zeit in der Quelldatei, alternativ gemeinsames Ausrichten zweier Kameras im Monitor. Danach wird neu berechnet.
-- [ ] Tonlücken der bevorzugten Quelle erscheinen mit einem Ersatzvorschlag. Erst nach Bestätigung übernimmt der Master-Ton den Ersatz. Eine geänderte Synchronisation verlangt eine neue Bestätigung.
-- [ ] Bevorzugte Tonquelle und Tonstream sind wählbar.
-- [ ] Tests mit synthetischen Medien prüfen Offset und Drift durch manuelle Punkte, Lücke und bestätigten Ersatz sowie die ungültig gewordene Bestätigung.
+- [x] Unsichere Quelldateien sind auf der Zeitleiste markiert, mit Grund im Tooltip.
+- [x] Synchronpunkte lassen sich setzen: Abspielkopf in Projektzeit plus Zeit in der Quelldatei, alternativ gemeinsames Ausrichten zweier Kameras im Monitor. Danach wird neu berechnet.
+- [x] Tonlücken der bevorzugten Quelle erscheinen mit einem Ersatzvorschlag. Erst nach Bestätigung übernimmt der Master-Ton den Ersatz. Eine geänderte Synchronisation verlangt eine neue Bestätigung.
+- [x] Bevorzugte Tonquelle und Tonstream sind wählbar.
+- [x] Tests mit synthetischen Medien prüfen Offset und Drift durch manuelle Punkte, Lücke und bestätigten Ersatz sowie die ungültig gewordene Bestätigung.
+
+## Ergebnis
+
+`AudioSyncEngine` übernimmt manuelle Synchronpunkte aus `sync_settings` (Status `manual`): Ein Punkt setzt den Versatz, zwei Punkte zusätzlich die Drift. Die Regeln entsprechen dem Python-Vorläufer (höchstens zwei Punkte, nichtnegative Sekunden, Drift zwischen 0,5 und 2, Punkt außerhalb der Datei macht die Quelle unsicher). Ein Wechsel der bevorzugten Tonquelle verwirft die manuellen Punkte. Der Tonstream pro Quelldatei ist wählbar; eine fehlende Spur erscheint als `audio_error`. Der Bericht enthält `suggested_master` getrennt von der gewählten Quelle.
+
+`master_audio.gaps` listet Lücken der bevorzugten Tonquelle mit Ersatzkandidaten aus manuell oder automatisch zugeordneten Aufnahmen. Erst `ConfirmReplacement` übernimmt einen Kandidaten als Segment mit `gap`-Verweis, baut den Entwurfston neu und hebt die Exportfreigabe auf. Lücken- und Kandidaten-IDs werden aus Frames und Zeitabbildung des Kandidaten abgeleitet: Eine unveränderte Neuberechnung behält die Bestätigung, eine geänderte Zuordnung verlangt eine neue. Das JSON bleibt zu den Python-Feldern kompatibel (`sync_settings`, `anchors`, `audio_stream`, `gaps`, `candidates`, `approved_candidate`, unbekannte Felder bleiben erhalten). Helligkeiten bleiben bei einer Neuberechnung erhalten.
+
+Desktop: Neuer Bereich „Synchronisation & Master-Ton“ in der Seitenleiste mit Auswahl der bevorzugten Tonquelle (Vorschlag markiert), Quelldatei, Tonstream, Synchronpunkt „Quellzeit = Abspielkopf“, Ausrichten im geteilten Monitor (links Zeitbasis am Abspielkopf, rechts Quelldatei mit ±1 Frame/±1 s) und Lückenliste mit Bestätigung. Jede Änderung berechnet die Synchronisation neu und speichert. Unsichere Quelldateien sind im Spurkopf der Zeitleiste mit ⚠ und Rahmen markiert; der Tooltip nennt Datei und Grund.
+
+Tests: `SyncPointTests.cs` mit sechs Tests (synthetische FFmpeg-Medien): Versatz und Drift durch einen bzw. zwei Punkte, Lücke mit Ersatzvorschlag und bestätigtem Ersatz, Bestätigung bleibt bei unveränderter Neuberechnung und verfällt bei geänderter Synchronisation, Tonstream- und Tonquellenwahl, Öffnen und Bestätigen eines Python-Projekts, Tooltip-Text für unsichere Quellen. `dotnet build` 0 Warnungen, `dotnet test` 18/18 grün. Die UI wurde nur gebaut, nicht interaktiv mit libmpv geprüft.

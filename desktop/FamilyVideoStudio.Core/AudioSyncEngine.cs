@@ -69,17 +69,23 @@ public static class AudioSyncEngine
         }
         progress?.Report(new AnalysisProgress(1, 2, "Dateiprüfung", 100, totalFiles, totalFiles));
 
-        // 2. Pick master recording (longest total readable duration with audio, fallback longest readable).
+        // 2. Pick master recording: the chosen preferred audio source, otherwise the suggestion
+        //    (longest total readable duration with audio, fallback longest readable).
+        var settings = (project.SyncSettings ?? [])
+            .GroupBy(s => (s.Recording, s.Path))
+            .ToDictionary(g => g.Key, g => g.First());
+        SyncSetting? SettingFor(string recording, string path) => settings.GetValueOrDefault((recording, path));
+
+        var suggestedId = project.Recordings
+            .OrderByDescending(r => probed[r.Id].Where(p => p.Error is null && p.AudioStreamIndex.HasValue).Sum(p => p.Duration))
+            .ThenByDescending(r => probed[r.Id].Where(p => p.Error is null).Sum(p => p.Duration))
+            .First().Id;
         string masterId = project.Master is not null && probed.ContainsKey(project.Master)
             ? project.Master
-            : project.Recordings
-                .OrderByDescending(r => probed[r.Id].Where(p => p.Error is null && p.AudioStreamIndex.HasValue).Sum(p => p.Duration))
-                .ThenByDescending(r => probed[r.Id].Where(p => p.Error is null).Sum(p => p.Duration))
-                .First().Id;
+            : suggestedId;
         project.Master = masterId;
 
         var reportRecordings = new Dictionary<string, List<SyncSourceReport>>(StringComparer.Ordinal);
-        var masterAudioSegments = new List<MasterAudioSegment>();
 
         // 3. Build reference timeline from master recording (sequentially concatenated).
         var masterReports = new List<SyncSourceReport>();
@@ -97,8 +103,7 @@ public static class AudioSyncEngine
                 });
                 break;
             }
-            var f0 = (int)Math.Round(masterCursorSec * Fps);
-            var f1 = Math.Max(f0 + 1, (int)Math.Round((masterCursorSec + p.Duration) * Fps));
+            var (audioStream, audioError) = ResolveAudioStream(p, SettingFor(masterId, p.Path));
             masterReports.Add(new SyncSourceReport
             {
                 SourceIndex = i,
@@ -107,17 +112,11 @@ public static class AudioSyncEngine
                 Duration = p.Duration,
                 OffsetSeconds = masterCursorSec,
                 Rate = 1.0,
-                Video = p.VideoStreamIndex.HasValue ? new TrackCoverage { StreamIndex = p.VideoStreamIndex.Value, StartFrame = f0, EndFrame = f1 } : null,
-                Audio = p.AudioStreamIndex.HasValue ? new TrackCoverage { StreamIndex = p.AudioStreamIndex.Value, StartFrame = f0, EndFrame = f1 } : null,
+                Video = Cover(p.VideoStreamIndex, masterCursorSec, 1.0, p.Duration),
+                Audio = Cover(audioStream, masterCursorSec, 1.0, p.Duration),
+                AudioError = audioError,
+                AudioStreams = AudioStreamsOf(p),
             });
-            if (p.AudioStreamIndex.HasValue)
-            {
-                masterAudioSegments.Add(new MasterAudioSegment
-                {
-                    StartFrame = f0, EndFrame = f1, Recording = masterId,
-                    SourceIndex = i, StreamIndex = p.AudioStreamIndex.Value, Kind = "reference",
-                });
-            }
             masterCursorSec += p.Duration;
         }
         reportRecordings[masterId] = masterReports;
@@ -125,71 +124,96 @@ public static class AudioSyncEngine
         var minFrame = 0;
         var maxFrame = Math.Max(1, (int)Math.Round(masterCursorSec * Fps));
 
-        // 4. For additional cameras (if any), align via audio envelope cross-correlation!
+        // 4. Place additional cameras: manual sync points win, otherwise audio envelope cross-correlation.
         var otherRecordings = project.Recordings.Where(r => r.Id != masterId).ToList();
-        if (otherRecordings.Count > 0 && masterCursorSec > 0)
+        double[]? masterEnvelope = null;
+        var otherTotal = Math.Max(1, otherRecordings.Sum(r => probed[r.Id].Count));
+        var otherDone = 0;
+        foreach (var rec in otherRecordings)
         {
-            progress?.Report(new AnalysisProgress(2, 2, "Master-Ton-Hüllkurve", 5, 0, masterCursorSec));
-            var masterEnvelope = await BuildConcatenatedEnvelopeAsync(masterReports, masterCursorSec, ct);
-
-            var otherTotal = Math.Max(1, otherRecordings.Sum(r => probed[r.Id].Count));
-            var otherDone = 0;
-
-            foreach (var rec in otherRecordings)
+            var list = new List<SyncSourceReport>();
+            for (var i = 0; i < probed[rec.Id].Count; i++)
             {
-                var list = new List<SyncSourceReport>();
-                for (var i = 0; i < probed[rec.Id].Count; i++)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var p = probed[rec.Id][i];
-                    progress?.Report(new AnalysisProgress(2, 2, $"Synchronisiere {rec.Name}",
-                        10 + otherDone / (double)otherTotal * 90.0, otherDone, otherTotal));
+                ct.ThrowIfCancellationRequested();
+                var p = probed[rec.Id][i];
+                progress?.Report(new AnalysisProgress(2, 2, $"Synchronisiere {rec.Name}",
+                    10 + otherDone / (double)otherTotal * 90.0, otherDone, otherTotal));
+                otherDone++;
 
-                    if (p.Error is not null || !p.AudioStreamIndex.HasValue || masterEnvelope.Length < 50)
+                var setting = SettingFor(rec.Id, p.Path);
+                var (audioStream, audioError) = p.Error is null ? ResolveAudioStream(p, setting) : (null, null);
+                var result = new SyncSourceReport
+                {
+                    SourceIndex = i, Path = p.Path, Status = "uncertain", Duration = p.Duration,
+                    AudioError = audioError, AudioStreams = p.Error is null ? AudioStreamsOf(p) : null,
+                };
+                list.Add(result);
+
+                if (p.Error is not null)
+                {
+                    result.Reason = p.Error;
+                    continue;
+                }
+
+                double offsetSec, rate;
+                if (setting is { Anchors.Count: > 0 })
+                {
+                    var anchors = setting.Anchors.OrderBy(a => a.SourceSeconds).ToList();
+                    if (anchors[^1].SourceSeconds > p.Duration)
                     {
-                        list.Add(new SyncSourceReport
-                        {
-                            SourceIndex = i, Path = p.Path, Status = "uncertain",
-                            Duration = p.Duration,
-                            Reason = p.Error ?? "Keine Tonspur für automatische Synchronisation vorhanden.",
-                        });
-                        otherDone++;
+                        result.Reason = "Ein manueller Synchronpunkt liegt außerhalb der Quelldatei.";
                         continue;
                     }
-
-                    var srcEnv = await ExtractEnvelopeAsync(p.Path, p.AudioStreamIndex.Value, ct);
-                    var (matched, offsetSec, rate, confidence) = AlignEnvelope(masterEnvelope, srcEnv);
-                    if (matched)
-                    {
-                        var f0 = (int)Math.Round(offsetSec * Fps);
-                        var f1 = Math.Max(f0 + 1, (int)Math.Round((offsetSec + p.Duration * rate) * Fps));
-                        minFrame = Math.Min(minFrame, f0);
-                        maxFrame = Math.Max(maxFrame, f1);
-                        list.Add(new SyncSourceReport
-                        {
-                            SourceIndex = i,
-                            Path = p.Path,
-                            Status = "aligned",
-                            Duration = p.Duration,
-                            OffsetSeconds = offsetSec,
-                            Rate = rate,
-                            Video = p.VideoStreamIndex.HasValue ? new TrackCoverage { StreamIndex = p.VideoStreamIndex.Value, StartFrame = f0, EndFrame = f1 } : null,
-                            Audio = new TrackCoverage { StreamIndex = p.AudioStreamIndex.Value, StartFrame = f0, EndFrame = f1 },
-                        });
-                    }
-                    else
-                    {
-                        list.Add(new SyncSourceReport
-                        {
-                            SourceIndex = i, Path = p.Path, Status = "uncertain",
-                            Duration = p.Duration, OffsetSeconds = offsetSec, Rate = 1.0,
-                            Reason = $"Keine eindeutige gemeinsame Tonstelle gefunden (Korrelation {confidence:0.00}).",
-                        });
-                    }
-                    otherDone++;
+                    (offsetSec, rate) = ManualMapping(anchors);
+                    result.Status = "manual";
+                    result.Anchors = anchors.Select(a => new SyncAnchor { SourceSeconds = a.SourceSeconds, ProjectSeconds = a.ProjectSeconds }).ToList();
                 }
-                reportRecordings[rec.Id] = list;
+                else
+                {
+                    if (audioStream is null)
+                    {
+                        result.Reason = audioError ?? "Keine Tonspur für automatische Synchronisation vorhanden.";
+                        continue;
+                    }
+                    if (masterCursorSec <= 0)
+                    {
+                        result.Reason = "Die bevorzugte Tonquelle hat keine lesbare Zeitbasis.";
+                        continue;
+                    }
+                    if (masterEnvelope is null)
+                    {
+                        progress?.Report(new AnalysisProgress(2, 2, "Master-Ton-Hüllkurve", 5, 0, masterCursorSec));
+                        masterEnvelope = await BuildConcatenatedEnvelopeAsync(masterReports, masterCursorSec, ct);
+                    }
+                    if (masterEnvelope.Length < 50)
+                    {
+                        result.Reason = "Keine Tonspur für automatische Synchronisation vorhanden.";
+                        continue;
+                    }
+                    var srcEnv = await ExtractEnvelopeAsync(p.Path, audioStream.Value, ct);
+                    var (matched, autoOffset, autoRate, confidence) = AlignEnvelope(masterEnvelope, srcEnv);
+                    result.OffsetSeconds = autoOffset;
+                    if (!matched)
+                    {
+                        result.Reason = $"Keine eindeutige gemeinsame Tonstelle gefunden (Korrelation {confidence:0.00}).";
+                        continue;
+                    }
+                    (offsetSec, rate) = (autoOffset, autoRate);
+                    result.Status = "aligned";
+                }
+
+                result.OffsetSeconds = offsetSec;
+                result.Rate = rate;
+                result.Video = Cover(p.VideoStreamIndex, offsetSec, rate, p.Duration);
+                result.Audio = Cover(audioStream, offsetSec, rate, p.Duration);
+                foreach (var track in new[] { result.Video, result.Audio })
+                {
+                    if (track is null) continue;
+                    minFrame = Math.Min(minFrame, track.StartFrame);
+                    maxFrame = Math.Max(maxFrame, track.EndFrame);
+                }
             }
+            reportRecordings[rec.Id] = list;
         }
         progress?.Report(new AnalysisProgress(2, 2, "Synchronisation abgeschlossen", 100, masterCursorSec, masterCursorSec));
 
@@ -200,15 +224,23 @@ public static class AudioSyncEngine
             EndFrame = maxFrame,
             DurationFrames = maxFrame - minFrame,
             Master = masterId,
-            SuggestedMaster = masterId,
+            SuggestedMaster = suggestedId,
             MasterTimelineComplete = masterComplete,
             Recordings = reportRecordings,
-            MasterAudio = new MasterAudioReport { Segments = masterAudioSegments },
         };
+        syncReport.MasterAudio = MasterAudioPlan(syncReport, project.Synchronization);
         project.Synchronization = syncReport;
+        RebuildDraft(project, project.Draft?.Brightness);
+    }
 
-        var syncDigest = Convert.ToHexString(SHA256.HashData(
-            Encoding.UTF8.GetBytes(JsonSerializer.Serialize(syncReport)))).ToLowerInvariant();
+    /// <summary>Replaces the draft with a fresh one for the current synchronization.</summary>
+    private static void RebuildDraft(ProjectDocument project, Dictionary<string, int>? brightness)
+    {
+        var syncReport = project.Synchronization!;
+        var masterId = syncReport.Master!;
+        var minFrame = syncReport.StartFrame;
+        var maxFrame = syncReport.EndFrame;
+        var syncDigest = SyncDigest(syncReport);
         var direction = new DirectionSpec { ShotFrames = 8 * Fps, Preferred = [masterId] };
         var video = ConcertDraftEngine.PlanVideo(project, direction);
         var audio = ConcertDraftEngine.BuildMasterAudio(syncReport);
@@ -224,7 +256,9 @@ public static class AudioSyncEngine
             Direction = direction,
             Sections = [new SectionSpan { StartFrame = minFrame, EndFrame = maxFrame, Kind = "protected" }],
             Cuts = [],
-            Brightness = new Dictionary<string, int>(StringComparer.Ordinal),
+            Brightness = brightness is null
+                ? new Dictionary<string, int>(StringComparer.Ordinal)
+                : ConcertDraftEngine.NormalizeBrightness(brightness, project),
             Video = video,
             Audio = audio,
             Warnings = warnings,
@@ -233,6 +267,273 @@ public static class AudioSyncEngine
         project.Draft = draft;
         project.ExportApproval = null;
     }
+
+    /// <summary>
+    /// Sets a manual sync point: <paramref name="sourceSeconds"/> in the source file plays at
+    /// <paramref name="projectSeconds"/> in project time. One point fixes the offset, two also the drift.
+    /// A third point replaces the existing point nearest in source time. Run the synchronization afterwards.
+    /// </summary>
+    public static void SetSyncPoint(ProjectDocument project, string recordingId, string path, double sourceSeconds, double projectSeconds)
+    {
+        RequireSource(project, recordingId, path);
+        if (recordingId == project.Master)
+            throw new InvalidOperationException("Die bevorzugte Tonquelle ist die Zeitbasis und braucht keine Synchronpunkte.");
+        if (!IsValidSeconds(sourceSeconds) || !IsValidSeconds(projectSeconds))
+            throw new InvalidOperationException("Synchronpunkte brauchen gültige, nichtnegative Sekundenwerte.");
+
+        var setting = SettingFor(project, recordingId, path);
+        var anchors = setting?.Anchors.Select(a => new SyncAnchor { SourceSeconds = a.SourceSeconds, ProjectSeconds = a.ProjectSeconds }).ToList() ?? [];
+        var point = new SyncAnchor { SourceSeconds = sourceSeconds, ProjectSeconds = projectSeconds };
+        var same = anchors.FindIndex(a => Math.Abs(a.SourceSeconds - sourceSeconds) < 1.0 / Fps);
+        if (same >= 0)
+            anchors[same] = point;
+        else if (anchors.Count >= 2)
+            anchors[anchors.Select((a, i) => (Distance: Math.Abs(a.SourceSeconds - sourceSeconds), i)).Min().i] = point;
+        else
+            anchors.Add(point);
+        anchors = anchors.OrderBy(a => a.SourceSeconds).ToList();
+
+        if (anchors.Count == 2)
+        {
+            var span = anchors[1].SourceSeconds - anchors[0].SourceSeconds;
+            var projectSpan = anchors[1].ProjectSeconds - anchors[0].ProjectSeconds;
+            if (span <= 0 || projectSpan < 0.5 * span || projectSpan > 2 * span)
+                throw new InvalidOperationException("Die zwei Synchronpunkte müssen vorwärts laufen und eine gültige Drift ergeben.");
+        }
+        UpdateSetting(project, recordingId, path, s => s.Anchors = anchors);
+    }
+
+    public static void ClearSyncPoints(ProjectDocument project, string recordingId, string path)
+    {
+        RequireSource(project, recordingId, path);
+        UpdateSetting(project, recordingId, path, s => s.Anchors = []);
+    }
+
+    /// <summary>Selects the audio stream of a source file; <c>null</c> means the first audio stream.</summary>
+    public static void SetAudioStream(ProjectDocument project, string recordingId, string path, int? streamIndex)
+    {
+        RequireSource(project, recordingId, path);
+        if (streamIndex is < 0)
+            throw new InvalidOperationException("Die gewählte Tonspur braucht eine gültige Stream-Kennung.");
+        UpdateSetting(project, recordingId, path, s => s.AudioStream = streamIndex);
+    }
+
+    /// <summary>Chooses the preferred audio source. A new time base discards all manual sync points.</summary>
+    public static void SetMaster(ProjectDocument project, string recordingId)
+    {
+        if (project.Recordings.All(r => r.Id != recordingId))
+            throw new InvalidOperationException("Die bevorzugte Tonquelle muss eine vorhandene Aufnahme sein.");
+        if (project.Master == recordingId) return;
+        project.Master = recordingId;
+        foreach (var setting in project.SyncSettings ?? [])
+            setting.Anchors = [];
+        PruneSettings(project);
+    }
+
+    private static SyncSetting? SettingFor(ProjectDocument project, string recordingId, string path) =>
+        project.SyncSettings?.FirstOrDefault(s => s.Recording == recordingId && s.Path == path);
+
+    private static void UpdateSetting(ProjectDocument project, string recordingId, string path, Action<SyncSetting> update)
+    {
+        project.SyncSettings ??= [];
+        var setting = SettingFor(project, recordingId, path);
+        if (setting is null)
+        {
+            setting = new SyncSetting { Recording = recordingId, Path = path };
+            project.SyncSettings.Add(setting);
+        }
+        update(setting);
+        PruneSettings(project);
+    }
+
+    private static void PruneSettings(ProjectDocument project)
+    {
+        if (project.SyncSettings is null) return;
+        project.SyncSettings = project.SyncSettings
+            .Where(s => s.Anchors.Count > 0 || s.AudioStream is not null)
+            .OrderBy(s => s.Recording, StringComparer.Ordinal)
+            .ThenBy(s => s.Path, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static void RequireSource(ProjectDocument project, string recordingId, string path)
+    {
+        if (!project.Recordings.Any(r => r.Id == recordingId && r.Sources.Contains(path)))
+            throw new InvalidOperationException("Die Quelldatei gehört nicht zu dieser Aufnahme.");
+    }
+
+    private static bool IsValidSeconds(double value) => double.IsFinite(value) && value is >= 0 and <= 1e9;
+
+    private static (double Offset, double Rate) ManualMapping(IReadOnlyList<SyncAnchor> anchors)
+    {
+        var first = anchors[0];
+        var rate = 1.0;
+        if (anchors.Count >= 2)
+        {
+            var last = anchors[^1];
+            rate = (last.ProjectSeconds - first.ProjectSeconds) / (last.SourceSeconds - first.SourceSeconds);
+        }
+        return (first.ProjectSeconds - rate * first.SourceSeconds, rate);
+    }
+
+    private static (int? Stream, string? Error) ResolveAudioStream(ProbeResult probe, SyncSetting? setting)
+    {
+        var streams = AudioStreamsOf(probe);
+        if (setting?.AudioStream is int selected)
+            return streams.Contains(selected)
+                ? (selected, null)
+                : (null, $"Die gewählte Tonspur {selected} ist nicht verfügbar.");
+        return probe.AudioStreamIndex is int first ? (first, null) : (null, "Keine Tonspur vorhanden.");
+    }
+
+    private static List<int> AudioStreamsOf(ProbeResult probe) =>
+        probe.AudioStreams?.ToList() ?? (probe.AudioStreamIndex is int index ? [index] : []);
+
+    private static TrackCoverage? Cover(int? streamIndex, double offsetSeconds, double rate, double duration)
+    {
+        if (streamIndex is null) return null;
+        var f0 = (int)Math.Round(offsetSeconds * Fps);
+        var f1 = Math.Max(f0 + 1, (int)Math.Round((offsetSeconds + duration * rate) * Fps));
+        return new TrackCoverage { StreamIndex = streamIndex.Value, StartFrame = f0, EndFrame = f1 };
+    }
+
+    private static string SyncDigest(SyncReport report) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(report)))).ToLowerInvariant();
+
+    /// <summary>
+    /// Builds the master audio plan like the Python precursor: reference segments of the preferred
+    /// audio source, gaps where it has no sound, and synchronized replacement candidates per gap.
+    /// Gap and candidate IDs derive from the frames and the candidate's time mapping, so a confirmation
+    /// from <paramref name="previous"/> survives only while that synchronization is unchanged.
+    /// </summary>
+    private static MasterAudioReport MasterAudioPlan(SyncReport report, SyncReport? previous)
+    {
+        var segments = new List<MasterAudioSegment>();
+        var alternatives = new List<(MasterAudioSegment Clip, string Key)>();
+        foreach (var (recording, sources) in report.Recordings)
+        {
+            foreach (var src in sources)
+            {
+                if (src.Audio is null) continue;
+                var clip = new MasterAudioSegment
+                {
+                    StartFrame = src.Audio.StartFrame, EndFrame = src.Audio.EndFrame, Recording = recording,
+                    SourceIndex = src.SourceIndex, StreamIndex = src.Audio.StreamIndex,
+                };
+                if (recording == report.Master)
+                {
+                    clip.Kind = "reference";
+                    segments.Add(clip);
+                }
+                else if (src.Status is "manual" or "aligned")
+                {
+                    var key = string.Join('|', recording, src.SourceIndex, src.Audio.StreamIndex, src.Path,
+                        src.OffsetSeconds.ToString("R", CultureInfo.InvariantCulture), src.Rate.ToString("R", CultureInfo.InvariantCulture));
+                    alternatives.Add((clip, key));
+                }
+            }
+        }
+        segments = segments.OrderBy(s => s.StartFrame).ToList();
+
+        var gaps = new List<MasterAudioGap>();
+        var position = report.StartFrame;
+        foreach (var (start, end) in segments.Select(s => (s.StartFrame, s.EndFrame)).Append((report.EndFrame, report.EndFrame)))
+        {
+            if (start > position)
+                gaps.AddRange(ReplacementGaps(position, start, alternatives));
+            position = Math.Max(position, end);
+        }
+
+        var approvals = previous?.MasterAudio.Gaps
+            .Where(g => g.ApprovedCandidate is not null)
+            .ToDictionary(g => g.Id, g => g.ApprovedCandidate!) ?? [];
+        foreach (var gap in gaps)
+        {
+            if (approvals.TryGetValue(gap.Id, out var approved) && gap.Candidates.FirstOrDefault(c => c.Id == approved) is { } candidate)
+            {
+                gap.ApprovedCandidate = approved;
+                segments.Add(ApprovedSegment(gap, candidate));
+            }
+        }
+        return new MasterAudioReport { Segments = segments.OrderBy(s => s.StartFrame).ToList(), Gaps = gaps };
+    }
+
+    private static IEnumerable<MasterAudioGap> ReplacementGaps(int start, int end, List<(MasterAudioSegment Clip, string Key)> alternatives)
+    {
+        var covering = alternatives.Where(a => a.Clip.StartFrame < end && start < a.Clip.EndFrame).ToList();
+        var complete = covering.Where(a => a.Clip.StartFrame <= start && end <= a.Clip.EndFrame).ToList();
+        if (complete.Count > 0)
+            covering = complete;
+        var boundaries = covering
+            .SelectMany(a => new[] { Math.Max(start, a.Clip.StartFrame), Math.Min(end, a.Clip.EndFrame) })
+            .Append(start).Append(end)
+            .Distinct().Order().ToList();
+        for (var i = 0; i + 1 < boundaries.Count; i++)
+        {
+            var (first, last) = (boundaries[i], boundaries[i + 1]);
+            var gapId = ShortHash($"gap|{first}|{last}");
+            var candidates = covering
+                .Where(a => a.Clip.StartFrame <= first && last <= a.Clip.EndFrame)
+                .Select(a =>
+                {
+                    var candidate = a.Clip.Clone();
+                    candidate.StartFrame = first;
+                    candidate.EndFrame = last;
+                    candidate.Kind = "replacement";
+                    candidate.Id = ShortHash($"candidate|{gapId}|{a.Key}");
+                    return candidate;
+                })
+                .ToList();
+            yield return new MasterAudioGap { Id = gapId, StartFrame = first, EndFrame = last, Candidates = candidates };
+        }
+    }
+
+    /// <summary>
+    /// Confirms a replacement candidate for a gap of the preferred audio source. Only then does the
+    /// master audio use it. The draft audio is rebuilt and an export approval is withdrawn.
+    /// </summary>
+    public static void ConfirmReplacement(ProjectDocument project, string gapId, string candidateId)
+    {
+        var report = project.Synchronization ?? throw new InvalidOperationException("Berechne zuerst die Synchronisation.");
+        var gap = report.MasterAudio.Gaps.FirstOrDefault(g => g.Id == gapId)
+            ?? throw new InvalidOperationException("Der Tonabschnitt gehört nicht zur aktuellen Synchronisation.");
+        var candidate = gap.Candidates.FirstOrDefault(c => c.Id == candidateId)
+            ?? throw new InvalidOperationException("Wähle einen gültigen Ersatzabschnitt für diese Lücke.");
+
+        gap.ApprovedCandidate = candidate.Id;
+        report.MasterAudio.Segments = report.MasterAudio.Segments
+            .Where(s => s.Gap != gap.Id)
+            .Append(ApprovedSegment(gap, candidate))
+            .OrderBy(s => s.StartFrame)
+            .ToList();
+
+        if (project.Draft is { } draft)
+        {
+            draft.SyncDigest = SyncDigest(report);
+            ConcertDraftEngine.FinalizeDraft(project, draft, report);
+        }
+        project.ExportApproval = null;
+    }
+
+    /// <summary>Tooltip text naming the uncertain source files of a recording and why; <c>null</c> if none.</summary>
+    public static string? DescribeUncertainSources(SyncReport report, string recordingId)
+    {
+        var lines = (report.Recordings.GetValueOrDefault(recordingId) ?? [])
+            .Where(s => s.Status == "uncertain")
+            .Select(s => $"{Path.GetFileName(s.Path)}: {s.Reason ?? "Keine sichere Zuordnung."}")
+            .ToList();
+        return lines.Count == 0 ? null : "Unsicher zugeordnet:\n" + string.Join('\n', lines);
+    }
+
+    private static MasterAudioSegment ApprovedSegment(MasterAudioGap gap, MasterAudioSegment candidate)
+    {
+        var segment = candidate.Clone();
+        segment.Gap = gap.Id;
+        return segment;
+    }
+
+    private static string ShortHash(string text) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32].ToLowerInvariant();
 
     public static (bool Matched, double OffsetSeconds, double Rate, double Confidence) AlignEnvelope(
         double[] masterEnv, double[] sourceEnv)

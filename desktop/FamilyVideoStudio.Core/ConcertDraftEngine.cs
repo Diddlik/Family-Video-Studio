@@ -539,7 +539,7 @@ public static class ConcertDraftEngine
             list.Add(entry);
     }
 
-    private static void FinalizeDraft(ProjectDocument project, DraftDocument draft, SyncReport report)
+    internal static void FinalizeDraft(ProjectDocument project, DraftDocument draft, SyncReport report)
     {
         ValidateTimeline(draft, report);
         draft.Brightness = NormalizeBrightness(draft.Brightness, project);

@@ -148,6 +148,45 @@
               </StackPanel>
             </Border>
 
+            <!-- Synchronisation & Master-Ton (Ticket 17) -->
+            <Border BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+              <TextBlock Text="SYNCHRONISATION &amp; MASTER-TON" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" />
+            </Border>
+            <Border Background="#19202A" BorderBrush="#27313F" BorderThickness="1" CornerRadius="6" Padding="10">
+              <StackPanel x:Name="SyncPanel" Spacing="7" IsEnabled="False">
+                <TextBlock Text="Bevorzugte Tonquelle (Zeitbasis):" FontSize="11.5" Foreground="#B8C4D0" />
+                <ComboBox x:Name="MasterBox" HorizontalAlignment="Stretch" SelectionChanged="OnMasterSelectionChanged" />
+                <TextBlock Text="Quelldatei:" FontSize="11.5" Foreground="#B8C4D0" />
+                <ComboBox x:Name="SyncSourceBox" HorizontalAlignment="Stretch" SelectionChanged="OnSyncSourceSelectionChanged" />
+                <TextBlock x:Name="SyncSourceStatusText" FontSize="11" Foreground="#9AA6B2" TextWrapping="Wrap" />
+                <Grid ColumnDefinitions="Auto,*">
+                  <TextBlock Text="Tonstream:" FontSize="11.5" Foreground="#B8C4D0" VerticalAlignment="Center" Margin="0,0,6,0" />
+                  <ComboBox x:Name="AudioStreamBox" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnAudioStreamSelectionChanged" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Zeit in der Quelldatei (s):" FontSize="11.5" Foreground="#B8C4D0" VerticalAlignment="Center" />
+                  <TextBox x:Name="SourceTimeBox" Grid.Column="1" Width="86" Watermark="z. B. 12,48" Padding="6,4" FontSize="12" />
+                </Grid>
+                <WrapPanel Orientation="Horizontal">
+                  <Button x:Name="SetSyncPointBtn" Content="Punkt am Abspielkopf" Padding="7,4" FontSize="11.5" Margin="0,0,4,4"
+                          ToolTip.Tip="Die eingegebene Quellzeit gehört zur Projektzeit am Abspielkopf. Ein Punkt korrigiert den Versatz, zwei auch die Drift."
+                          Click="OnSetSyncPointClick" />
+                  <Button x:Name="CompareSyncBtn" Content="Im Monitor ausrichten" Padding="7,4" FontSize="11.5" Margin="0,0,4,4"
+                          ToolTip.Tip="Links die Zeitbasis am Abspielkopf, rechts die Quelldatei an der eingegebenen Zeit"
+                          Click="OnCompareSyncClick" />
+                  <Button x:Name="ClearSyncPointsBtn" Content="Punkte löschen" Padding="7,4" FontSize="11.5" Margin="0,0,4,4" Click="OnClearSyncPointsClick" />
+                </WrapPanel>
+                <WrapPanel x:Name="SourceNudgePanel" Orientation="Horizontal" IsVisible="False">
+                  <Button Content="−1 s" Padding="6,3" FontSize="11" Margin="0,0,4,0" Tag="-1" Click="OnSourceNudgeClick" />
+                  <Button Content="−1 Fr" Padding="6,3" FontSize="11" Margin="0,0,4,0" Tag="-0.04" Click="OnSourceNudgeClick" />
+                  <Button Content="+1 Fr" Padding="6,3" FontSize="11" Margin="0,0,4,0" Tag="0.04" Click="OnSourceNudgeClick" />
+                  <Button Content="+1 s" Padding="6,3" FontSize="11" Margin="0,0,4,0" Tag="1" Click="OnSourceNudgeClick" />
+                </WrapPanel>
+                <TextBlock Text="Tonlücken der bevorzugten Quelle:" FontSize="11.5" Foreground="#B8C4D0" Margin="0,4,0,0" />
+                <StackPanel x:Name="GapPanel" Spacing="6" />
+              </StackPanel>
+            </Border>
+
             <!-- Brightness per Recording -->
             <Border BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="0,10,0,0">
               <Grid ColumnDefinitions="*,Auto">

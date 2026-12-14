@@ -9,7 +9,8 @@ public sealed record ProbeResult(
     double Duration,
     int? VideoStreamIndex,
     int? AudioStreamIndex,
-    string? Error);
+    string? Error,
+    IReadOnlyList<int>? AudioStreams = null);
 
 public static class MediaProbe
 {
@@ -58,6 +59,7 @@ public static class MediaProbe
 
             int? videoIdx = null;
             int? audioIdx = null;
+            var audioStreams = new List<int>();
             if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
             {
                 foreach (var stream in streams.EnumerateArray())
@@ -67,14 +69,18 @@ public static class MediaProbe
                     var type = typeEl.GetString();
                     var idx = idxEl.GetInt32();
                     if (type == "video" && videoIdx is null) videoIdx = idx;
-                    else if (type == "audio" && audioIdx is null) audioIdx = idx;
+                    else if (type == "audio")
+                    {
+                        audioIdx ??= idx;
+                        audioStreams.Add(idx);
+                    }
                 }
             }
 
             if (duration <= 0 || (videoIdx is null && audioIdx is null))
                 return new ProbeResult(path, 0, videoIdx, audioIdx, "Keine gültige Dauer oder Medienstreams gefunden.");
 
-            return new ProbeResult(path, duration, videoIdx, audioIdx, null);
+            return new ProbeResult(path, duration, videoIdx, audioIdx, null, audioStreams);
         }
         catch (OperationCanceledException)
         {

@@ -279,6 +279,8 @@ public partial class MainWindow : Window
             Timeline.SetProject(_project);
             RefreshProjectList();
             RebuildBrightnessPanel();
+            EndSyncComparison();
+            RebuildSyncPanel();
             UpdateProjectHeader();
             UpdateCutButtons();
 

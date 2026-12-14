@@ -260,7 +260,14 @@ public sealed class TimelineControl : Control
             var baseColor = recColors[rec.Id];
             var bright = draft.Brightness.GetValueOrDefault(rec.Id, 0);
             var subTitle = bright != 0 ? $"{rec.Name} ({(bright > 0 ? "+" : "−")}{Math.Abs(bright)} %)" : rec.Name;
-            DrawTrackHeader(ctx, y, VideoRowHeight, $"V{idx + 1}", subTitle, baseColor);
+            var uncertain = AudioSyncEngine.DescribeUncertainSources(sync, rec.Id);
+            DrawTrackHeader(ctx, y, VideoRowHeight, $"V{idx + 1}", uncertain is null ? subTitle : $"⚠ {subTitle}", baseColor);
+            if (uncertain is not null)
+            {
+                // Uncertain source files have no trusted placement: mark the whole header in warning colour.
+                ctx.DrawRectangle(null, new Pen(new SolidColorBrush(Color.Parse("#E0A030")), 1.5),
+                    new Rect(2, y + 1, HeaderWidth - 6, VideoRowHeight - 2), 4, 4);
+            }
             ctx.FillRectangle(new SolidColorBrush(Color.Parse("#11161D")), new Rect(trackLeft, y, trackW, VideoRowHeight));
             ctx.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#1F2630")), 1),
                 new Point(0, y + VideoRowHeight + RowGap / 2), new Point(totalW, y + VideoRowHeight + RowGap / 2));
@@ -459,6 +466,23 @@ public sealed class TimelineControl : Control
         return -1;
     }
 
+    private string? _toolTipText;
+
+    private void UpdateUncertainToolTip(Point pos, SyncReport sync)
+    {
+        string? text = null;
+        if (pos.X < HeaderWidth)
+        {
+            var row = _videoRowHitMap.FirstOrDefault(r => pos.Y >= r.Top && pos.Y <= r.Bottom);
+            if (row.RecordingId is not null)
+                text = AudioSyncEngine.DescribeUncertainSources(sync, row.RecordingId);
+        }
+        if (text == _toolTipText) return;
+        _toolTipText = text;
+        ToolTip.SetTip(this, text);
+        ToolTip.SetIsOpen(this, text is not null);
+    }
+
     private static void DrawTrackHeader(DrawingContext ctx, double y, double height, string tag, string name, Color accent)
     {
         var badgeRect = new Rect(8, y + (height - 18) / 2, 34, 18);
@@ -568,6 +592,7 @@ public sealed class TimelineControl : Control
 
         if (_dragMode == DragMode.None)
         {
+            UpdateUncertainToolTip(pos, sync);
             var inX = FrameToX(ConcertDraftEngine.LeadingCutEnd(draft, sync), sync, HeaderWidth, trackW);
             var outX = FrameToX(ConcertDraftEngine.TrailingCutStart(draft, sync), sync, HeaderWidth, trackW);
             var seam = FindCutBoundaryAt(pos, sync, draft, trackW);

@@ -36,7 +36,7 @@ public sealed class ProjectDocument
 
     [JsonPropertyName("sync_settings")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<JsonElement>? SyncSettings { get; set; }
+    public List<SyncSetting>? SyncSettings { get; set; }
 
     [JsonPropertyName("synchronization")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -140,6 +140,14 @@ public sealed class SyncSourceReport
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AudioError { get; set; }
 
+    [JsonPropertyName("audio_streams")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? AudioStreams { get; set; }
+
+    [JsonPropertyName("anchors")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<SyncAnchor>? Anchors { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
@@ -162,7 +170,61 @@ public sealed class MasterAudioReport
     public List<MasterAudioSegment> Segments { get; set; } = [];
 
     [JsonPropertyName("gaps")]
-    public List<JsonElement> Gaps { get; set; } = [];
+    public List<MasterAudioGap> Gaps { get; set; } = [];
+}
+
+/// <summary>Per-source sync settings, compatible with the Python field <c>sync_settings</c>.</summary>
+public sealed class SyncSetting
+{
+    [JsonPropertyName("recording")]
+    public string Recording { get; set; } = "";
+
+    [JsonPropertyName("path")]
+    public string Path { get; set; } = "";
+
+    [JsonPropertyName("anchors")]
+    public List<SyncAnchor> Anchors { get; set; } = [];
+
+    [JsonPropertyName("audio_stream")]
+    public int? AudioStream { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class SyncAnchor
+{
+    [JsonPropertyName("source_seconds")]
+    public double SourceSeconds { get; set; }
+
+    [JsonPropertyName("project_seconds")]
+    public double ProjectSeconds { get; set; }
+
+    [JsonPropertyName("correlation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Correlation { get; set; }
+}
+
+/// <summary>A part of the timeline the preferred audio source does not cover.</summary>
+public sealed class MasterAudioGap
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+
+    [JsonPropertyName("candidates")]
+    public List<MasterAudioSegment> Candidates { get; set; } = [];
+
+    [JsonPropertyName("approved_candidate")]
+    public string? ApprovedCandidate { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 public sealed class MasterAudioSegment
@@ -185,8 +247,28 @@ public sealed class MasterAudioSegment
     [JsonPropertyName("kind")]
     public string? Kind { get; set; }
 
+    [JsonPropertyName("id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Id { get; set; }
+
+    [JsonPropertyName("gap")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Gap { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    public MasterAudioSegment Clone() => new()
+    {
+        StartFrame = StartFrame,
+        EndFrame = EndFrame,
+        Recording = Recording,
+        SourceIndex = SourceIndex,
+        StreamIndex = StreamIndex,
+        Kind = Kind,
+        Id = Id,
+        Gap = Gap,
+    };
 }
 
 public sealed class DraftDocument
