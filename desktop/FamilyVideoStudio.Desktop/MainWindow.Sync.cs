@@ -406,12 +406,13 @@ public partial class MainWindow
         if (_project is null) return;
         // Earlier draft snapshots fit only while the draft is unchanged.
         if (draftChanged)
-            _undoStack.Clear();
+            _history.Clear();
         _liveBrightness.Clear();
         if (_project.Draft is { } draft)
             foreach (var (rec, level) in draft.Brightness)
                 _liveBrightness[rec] = level;
         Timeline.SetProject(_project);
+        LoadTimelineWaveforms();
         RebuildBrightnessPanel();
         RebuildMulticamPanel();
         UpdateProjectHeader();

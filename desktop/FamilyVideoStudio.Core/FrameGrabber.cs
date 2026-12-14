@@ -56,6 +56,33 @@ public static class FrameGrabber
             ]);
         }
 
+        return await RunJpegAsync(args, cancellationToken);
+    }
+
+    /// <summary>
+    /// One preview image of a camera file at a source time, for the timeline (Ticket 13). The file is only read.
+    /// Uses fast input seeking, so the image may lie up to a fraction of a second off the exact frame.
+    /// </summary>
+    public static Task<byte[]?> GrabSourceFrameJpegAsync(
+        string path, int streamIndex, double sourceSeconds, int width, CancellationToken cancellationToken = default)
+    {
+        if (!File.Exists(path)) return Task.FromResult<byte[]?>(null);
+        string[] args =
+        [
+            "-nostdin",
+            "-protocol_whitelist", "file",
+            "-ss", Math.Max(0, sourceSeconds).ToString("0.000", CultureInfo.InvariantCulture),
+            "-i", path,
+            "-map", $"0:{streamIndex}",
+            "-frames:v", "1",
+            "-vf", $"scale={width}:-2",
+            "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "6", "-",
+        ];
+        return RunJpegAsync(args, cancellationToken);
+    }
+
+    private static async Task<byte[]?> RunJpegAsync(IEnumerable<string> args, CancellationToken cancellationToken)
+    {
         var psi = new ProcessStartInfo("ffmpeg")
         {
             RedirectStandardOutput = true,

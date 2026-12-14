@@ -34,4 +34,20 @@ public static class TimeFormat
         var rem = sec - mins * 60;
         return $"{neg}{mins}:{rem.ToString("00.0", German)}";
     }
+
+    /// <summary>Frame-exact timecode for the zoomed-in timeline, e.g. "1:02:12" (minutes:seconds:frames) or "1:01:00:24".</summary>
+    public static string Timecode(int frame, int fps)
+    {
+        fps = Math.Max(1, fps);
+        var sign = frame < 0 ? "−" : "";
+        frame = Math.Abs(frame);
+        var totalSeconds = frame / fps;
+        var frames = frame % fps;
+        var hours = totalSeconds / 3600;
+        var minutes = totalSeconds / 60 % 60;
+        var seconds = totalSeconds % 60;
+        return hours > 0
+            ? $"{sign}{hours}:{minutes:00}:{seconds:00}:{frames:00}"
+            : $"{sign}{minutes}:{seconds:00}:{frames:00}";
+    }
 }

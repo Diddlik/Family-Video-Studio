@@ -23,7 +23,7 @@ public partial class MainWindow : Window
     private readonly LibMpvPlayer _rightMpv = new();
     private readonly OllamaClient _ollama = new();
     private MpvEdlPlan? _activeEdl;
-    private readonly Stack<DraftSnapshot> _undoStack = new();
+    private readonly EditHistory<DraftSnapshot> _history = new();
     private readonly Dictionary<string, int> _liveBrightness = new(StringComparer.Ordinal);
     private MediaSignalAnalysis? _cachedAnalysis;
     private AiSceneCatalog? _cachedCatalog;
@@ -64,8 +64,6 @@ public partial class MainWindow : Window
         Timeline.RollingEditEnded += OnTimelineRollingEditEnded;
         Timeline.SelectionChanged += (_, _) => UpdateCutButtons();
 
-        TimelineScroll.AddHandler(PointerWheelChangedEvent, OnTimelineScrollWheelTunnel, RoutingStrategies.Tunnel);
-
         KeyDown += OnWindowKeyDown;
         Closed += (_, _) =>
         {
@@ -76,6 +74,7 @@ public partial class MainWindow : Window
         };
 
         InitializeCameraSwitching();
+        InitializeTimeline();
         InitializePresets();
         RefreshProjectList();
         _ = RefreshOllamaModelsAsync();
@@ -266,10 +265,11 @@ public partial class MainWindow : Window
         {
             _mpv.Pause();
             _project = _store.Read(projectId);
-            _undoStack.Clear();
+            _history.Clear();
             _liveBrightness.Clear();
             _cachedAnalysis = null;
             _cachedCatalog = AiSceneCatalogBuilder.TryLoadCached(_store.DirectoryPath, _project);
+            UpdateTimelineScenes();
             _aiReasons = new Dictionary<int, string>();
             UpdateAiCatalogStatus();
             if (_project.Draft is { } draft)
@@ -279,6 +279,8 @@ public partial class MainWindow : Window
             }
             Timeline.SetSelection(null, null);
             Timeline.SetProject(_project);
+            Timeline.ZoomToFit();
+            LoadTimelineWaveforms();
             RefreshProjectList();
             RebuildBrightnessPanel();
             RebuildMulticamPanel();
@@ -529,8 +531,11 @@ public partial class MainWindow : Window
         ClearSelectionBtn.IsEnabled = hasDraft && hasSel && !_busy;
         ProtectMusicBtn.IsEnabled = hasDraft && hasSel && !_busy;
         SplitBtn.IsEnabled = hasDraft && !_busy;
-        UndoBtn.IsEnabled =hasDraft && _undoStack.Count > 0 && !_busy;
-        UndoBtn.Content = _undoStack.Count > 0 ? $"↩ Rückgängig ({_undoStack.Count})" : "↩ Rückgängig";
+        UndoBtn.IsEnabled = hasDraft && _history.UndoCount > 0 && !_busy;
+        UndoBtn.Content = _history.UndoCount > 0 ? $"↩ Rückgängig ({_history.UndoCount})" : "↩ Rückgängig";
+        RedoBtn.IsEnabled = hasDraft && _history.RedoCount > 0 && !_busy;
+        RedoBtn.Content = _history.RedoCount > 0 ? $"↪ Wiederholen ({_history.RedoCount})" : "↪ Wiederholen";
+        ZoomSelectionBtn.IsEnabled = hasDraft && hasSel;
         ApplySmartCutBtn.IsEnabled = hasDraft && !_busy;
         RebuildCatalogBtn.IsEnabled = hasDraft && _ollamaOnline && !_busy;
         UpdateSyncPanelLock();
@@ -640,7 +645,7 @@ public partial class MainWindow : Window
         {
             editAction();
             _store.SaveAtomic(_project);
-            _undoStack.Push(snapshot);
+            _history.Record(snapshot);
             Timeline.SetProject(_project);
             UpdateProjectHeader();
             UpdateCutButtons();
@@ -806,36 +811,6 @@ public partial class MainWindow : Window
             () => ConcertDraftEngine.MoveCutBoundary(_project!, leftClipIndex, newBoundaryFrame),
             "Übergang verschoben.",
             focusFrame: newBoundaryFrame);
-    }
-
-    private void OnTimelineScrollWheelTunnel(object? sender, PointerWheelEventArgs e)
-    {
-        if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
-        if (_project?.Synchronization is null) return;
-
-        var posInTimeline = e.GetPosition(Timeline);
-        var anchorFrame = Timeline.GetFrameAtX(posInTimeline.X);
-        var pointerOffsetInViewport = e.GetPosition(TimelineScroll).X;
-
-        var nextZoom = e.Delta.Y > 0 ? Timeline.Zoom * 1.25 : Timeline.Zoom / 1.25;
-        Timeline.Zoom = nextZoom;
-        UpdateZoomButtons();
-
-        // Keep the timeline position under the mouse cursor pinned after zooming.
-        Dispatcher.UIThread.Post(() =>
-        {
-            var newX = Timeline.GetFrameX(anchorFrame);
-            var targetScrollX = Math.Max(0, newX - pointerOffsetInViewport);
-            TimelineScroll.Offset = new Vector(targetScrollX, TimelineScroll.Offset.Y);
-        }, DispatcherPriority.Render);
-
-        e.Handled = true;
-    }
-
-    private void UpdateZoomButtons()
-    {
-        foreach (var (level, control) in new[] { (1.0, Zoom1Btn), (2.0, Zoom2Btn), (4.0, Zoom4Btn), (8.0, Zoom8Btn) })
-            control.Classes.Set("active-toggle", Math.Abs(level - Timeline.Zoom) < 0.15);
     }
 
     private void OnPlayPauseClick(object? sender, RoutedEventArgs e)
@@ -1007,23 +982,34 @@ public partial class MainWindow : Window
             "Bereich als geschützte Musik markiert.");
     }
 
-    private void OnUndoClick(object? sender, RoutedEventArgs e)
+    private void OnUndoClick(object? sender, RoutedEventArgs e) => StepHistory(redo: false);
+
+    private void OnRedoClick(object? sender, RoutedEventArgs e) => StepHistory(redo: true);
+
+    /// <summary>Undo or redo one draft edit. The current state goes onto the opposite stack (Ticket 13).</summary>
+    private void StepHistory(bool redo)
     {
-        if (_project?.Draft is null || _undoStack.Count == 0) return;
-        var snapshot = _undoStack.Pop();
+        if (_project?.Draft is null || _busy) return;
+        var current = ConcertDraftEngine.CaptureSnapshot(_project.Draft);
+        DraftSnapshot target;
+        if (!(redo ? _history.TryRedo(current, out target) : _history.TryUndo(current, out target))) return;
         _mpv.Pause();
         try
         {
-            ConcertDraftEngine.RestoreSnapshot(_project, snapshot);
+            ConcertDraftEngine.RestoreSnapshot(_project, target);
             _store.SaveAtomic(_project);
             Timeline.SetProject(_project);
             UpdateProjectHeader();
             UpdateCutButtons();
             ReloadPlayback(keepFrame: Timeline.PlayheadFrame, autoPlay: false);
-            Announce("Letzte Änderung rückgängig gemacht.");
+            Announce(redo ? "Änderung wiederhergestellt." : "Letzte Änderung rückgängig gemacht.");
         }
         catch (Exception ex)
         {
+            ConcertDraftEngine.RestoreSnapshot(_project, current);
+            if (redo) _history.CancelRedo(target);
+            else _history.CancelUndo(target);
+            UpdateCutButtons();
             Announce(ex.Message, isError: true);
         }
     }
@@ -1035,13 +1021,6 @@ public partial class MainWindow : Window
         PersistBrightness();
         ApplyLiveBrightnessForFrame(Timeline.PlayheadFrame);
         UpdateMonitorHud(Timeline.PlayheadFrame);
-    }
-
-    private void OnZoomClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button btn || !double.TryParse(btn.Tag?.ToString(), out var zoom)) return;
-        Timeline.Zoom = zoom;
-        UpdateZoomButtons();
     }
 
     private async void OnNewProjectClick(object? sender, RoutedEventArgs e)
@@ -1178,6 +1157,7 @@ public partial class MainWindow : Window
                             _project, _cachedAnalysis, _ollama, selectedModel, progress, _analysisCts.Token);
                         AiSceneCatalogBuilder.SaveCached(_store.DirectoryPath, _project.Id, _cachedCatalog);
                         UpdateAiCatalogStatus();
+                        UpdateTimelineScenes();
                     }
                 }
 
@@ -1195,7 +1175,7 @@ public partial class MainWindow : Window
                     _ollama, selectedModel, targetSeconds, progress, _analysisCts.Token);
                 _aiReasons = aiResult.ReasonsByStartFrame;
                 _store.SaveAtomic(_project);
-                _undoStack.Push(snapshot);
+                _history.Record(snapshot);
 
                 Timeline.SetSelection(null, null);
                 Timeline.SetProject(_project);
@@ -1211,7 +1191,7 @@ public partial class MainWindow : Window
                 var result = SmartCutEngine.Apply(_project, preset, _cachedAnalysis, targetSeconds);
                 _aiReasons = new Dictionary<int, string>();
                 _store.SaveAtomic(_project);
-                _undoStack.Push(snapshot);
+                _history.Record(snapshot);
 
                 Timeline.SetSelection(null, null);
                 Timeline.SetProject(_project);
@@ -1314,9 +1294,19 @@ public partial class MainWindow : Window
             OnCutSelectionClick(this, e);
             e.Handled = true;
         }
-        else if (e.Key == Key.Z && (e.KeyModifiers & KeyModifiers.Control) != 0 && _undoStack.Count > 0)
+        else if ((e.KeyModifiers & KeyModifiers.Control) != 0
+                 && (e.Key == Key.Y || (e.Key == Key.Z && (e.KeyModifiers & KeyModifiers.Shift) != 0)))
         {
-            OnUndoClick(this, e);
+            StepHistory(redo: true);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Z && (e.KeyModifiers & KeyModifiers.Control) != 0)
+        {
+            StepHistory(redo: false);
+            e.Handled = true;
+        }
+        else if (HandleTimelineZoomKey(e))
+        {
             e.Handled = true;
         }
     }

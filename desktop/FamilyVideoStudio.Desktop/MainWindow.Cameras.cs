@@ -177,6 +177,16 @@ public partial class MainWindow
             items.Add(item);
         }
         items.Add(new Separator());
+        if (_project.Draft.Cuts.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame) is { } cut)
+        {
+            // Ticket 13: removed ranges come back only on purpose, from here or the button inside the range.
+            var restore = new MenuItem
+            {
+                Header = $"Entfernten Bereich wiederherstellen ({TimeFormat.SecondsSpan(cut.StartFrame, cut.EndFrame, _project.Synchronization.Fps)})",
+            };
+            restore.Click += (_, _) => OnTimelineRestoreCutRequested(cut.StartFrame, cut.EndFrame);
+            items.Add(restore);
+        }
         var split = new MenuItem { Header = "Hier teilen", IsEnabled = range is not null };
         split.Click += (_, _) => ExecuteDraftEdit(
             () => ConcertDraftEngine.SplitClipAt(_project!, frame),

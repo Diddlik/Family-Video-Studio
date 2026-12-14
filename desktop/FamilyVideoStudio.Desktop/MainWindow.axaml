@@ -45,7 +45,7 @@
     <Border DockPanel.Dock="Bottom" Background="#12161C" BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="14,6">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock x:Name="StatusText" Text="Wähle links ein lokales Konzertprojekt aus." FontSize="12" Foreground="#9AA6B2" VerticalAlignment="Center" />
-        <TextBlock Text="Leertaste: Play/Pause · Clip-Kante ziehen: Übergang anpassen · 1–9: Kamera (bei Wiedergabe Live-Umschnitt) · C/S: am Abspielkopf teilen · Rechtsklick/Doppelklick Spur: Kamera wechseln · Strg+Mausrad: Zoom · Strg+Z: Rückgängig"
+        <TextBlock Text="Leertaste: Play/Pause · Clip-Kante ziehen: Übergang anpassen · 1–9: Kamera (bei Wiedergabe Live-Umschnitt) · C/S: am Abspielkopf teilen · Rechtsklick/Doppelklick Spur: Kamera wechseln · Strg+Mausrad: Zoom · Umschalt+Mausrad: blättern · Alt beim Ziehen: ohne Einrasten · Strg+Z / Strg+Y: Rückgängig / Wiederholen"
                    Grid.Column="1" FontSize="11.5" Foreground="#6E7A88" VerticalAlignment="Center" />
       </Grid>
     </Border>
@@ -65,7 +65,8 @@
             <Button x:Name="ProtectMusicBtn" Content="Als Musik schützen" Margin="0,0,10,0" IsEnabled="False" Click="OnProtectMusicClick" />
             <Button x:Name="SplitBtn" Content="Am Abspielkopf teilen (C)" Margin="0,0,10,0" IsEnabled="False" Click="OnSplitAtPlayheadClick"
                     ToolTip.Tip="Teilt den Clip am Abspielkopf. Danach tauscht 1–9 nur noch den Teil unter dem Abspielkopf." />
-            <Button x:Name="UndoBtn" Content="↩ Rückgängig" Margin="0,0,10,0" IsEnabled="False" Click="OnUndoClick" />
+            <Button x:Name="UndoBtn" Content="↩ Rückgängig" Margin="0,0,4,0" ToolTip.Tip="Strg+Z" IsEnabled="False" Click="OnUndoClick" />
+            <Button x:Name="RedoBtn" Content="↪ Wiederholen" Margin="0,0,10,0" IsEnabled="False" Click="OnRedoClick" ToolTip.Tip="Strg+Y oder Strg+Umschalt+Z" />
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0,0,0">
               <TextBlock Text="Grund:" Foreground="#8B949E" VerticalAlignment="Center" FontSize="12" />
               <ComboBox x:Name="CutKindBox" SelectedIndex="0" Width="110">
@@ -78,19 +79,27 @@
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
             <TextBlock Text="Zoom:" Foreground="#8B949E" VerticalAlignment="Center" FontSize="12" Margin="0,0,4,0" />
-            <Button x:Name="Zoom1Btn" Content="1×" Classes="active-toggle" Padding="8,4" Click="OnZoomClick" Tag="1" />
-            <Button x:Name="Zoom2Btn" Content="2×" Padding="8,4" Click="OnZoomClick" Tag="2" />
-            <Button x:Name="Zoom4Btn" Content="4×" Padding="8,4" Click="OnZoomClick" Tag="4" />
-            <Button x:Name="Zoom8Btn" Content="8×" Padding="8,4" Click="OnZoomClick" Tag="8" />
+            <Button x:Name="ZoomFitBtn" Content="Ganzes Projekt" Padding="8,4" Click="OnZoomFitClick" ToolTip.Tip="Zeigt das ganze Konzert" />
+            <Button x:Name="ZoomSelectionBtn" Content="Zoom auf Auswahl" Padding="8,4" Click="OnZoomSelectionClick" IsEnabled="False" ToolTip.Tip="Zeigt die Auswahl bildschirmfüllend" />
+            <Button x:Name="ZoomOutBtn" Content="−" Padding="10,4" Click="OnZoomStepClick" Tag="0.5" ToolTip.Tip="Herauszoomen (Strg+Mausrad)" />
+            <Button x:Name="ZoomInBtn" Content="+" Padding="10,4" Click="OnZoomStepClick" Tag="2" ToolTip.Tip="Hineinzoomen (Strg+Mausrad)" />
+            <Button x:Name="ZoomFramesBtn" Content="Frames" Padding="8,4" Click="OnZoomFramesClick" ToolTip.Tip="Zoomt bis auf einzelne Frames" />
+            <TextBlock x:Name="ZoomInfoText" Text="" Foreground="#8B949E" VerticalAlignment="Center" FontSize="11.5" MinWidth="92" Margin="4,0,6,0" />
+            <CheckBox x:Name="FollowPlayheadCheck" Content="Abspielkopf folgen" IsChecked="True" FontSize="12"
+                      IsCheckedChanged="OnFollowPlayheadChanged" ToolTip.Tip="Beim Abspielen blättert die Zeitleiste mit dem Abspielkopf mit" />
           </StackPanel>
         </Grid>
 
         <!-- Scrollable 60-fps Skia Multi-Track Timeline -->
-        <Border Background="#0E1217" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="6" MaxHeight="270">
-          <ScrollViewer x:Name="TimelineScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-            <controls:TimelineControl x:Name="Timeline" />
-          </ScrollViewer>
+        <Border Background="#0E1217" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="6" MaxHeight="310">
+          <DockPanel>
+            <ScrollBar x:Name="TimelineHScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" Minimum="0" Maximum="0" AllowAutoHide="False" />
+            <ScrollViewer x:Name="TimelineScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <controls:TimelineControl x:Name="Timeline" />
+            </ScrollViewer>
+          </DockPanel>
         </Border>
+        <WrapPanel x:Name="SectionLegendPanel" Orientation="Horizontal" />
       </StackPanel>
     </Border>
 
