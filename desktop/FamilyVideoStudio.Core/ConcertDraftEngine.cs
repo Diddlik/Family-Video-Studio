@@ -342,6 +342,15 @@ public static class ConcertDraftEngine
         return (video[first].StartFrame, video[last].EndFrame);
     }
 
+    /// <summary>The safely synchronized source file of <paramref name="recordingId"/> with picture at <paramref name="frame"/>, if any.</summary>
+    public static SyncSourceReport? VideoSourceAt(ProjectDocument project, string recordingId, int frame) =>
+        project.Synchronization?.Recordings.GetValueOrDefault(recordingId)?
+            .Where(s => SyncStatus.IsSafe(s.Status) && s.Video is not null
+                && s.Video.StartFrame <= frame && frame < s.Video.EndFrame)
+            .OrderByDescending(s => s.Video!.EndFrame)
+            .ThenBy(s => s.SourceIndex)
+            .FirstOrDefault();
+
     private static bool ContinuesInNextFile(MediaSpan left, MediaSpan right) =>
         left.EndFrame == right.StartFrame
         && left.Recording is not null

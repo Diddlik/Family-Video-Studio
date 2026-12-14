@@ -154,6 +154,17 @@ public sealed class CameraSwitchTests
     }
 
     [Fact]
+    public void VideoSourceAt_FindsTheSafeFileOfACameraAtAFrame()
+    {
+        var project = Project();
+
+        Assert.Equal(1, ConcertDraftEngine.VideoSourceAt(project, Side, 100)?.SourceIndex);
+        Assert.Equal(0, ConcertDraftEngine.VideoSourceAt(project, Side, 79)?.SourceIndex);
+        Assert.Null(ConcertDraftEngine.VideoSourceAt(project, Hall, 70));
+        Assert.Null(ConcertDraftEngine.VideoSourceAt(project, Gallery, 10));
+    }
+
+    [Fact]
     public void LiveCut_SwitchesFromTheFrameToTheEndOfTheShot()
     {
         var project = Project();

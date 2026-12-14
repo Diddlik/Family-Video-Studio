@@ -45,7 +45,7 @@
     <Border DockPanel.Dock="Bottom" Background="#12161C" BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="14,6">
       <Grid ColumnDefinitions="*,Auto">
         <TextBlock x:Name="StatusText" Text="Wähle links ein lokales Konzertprojekt aus." FontSize="12" Foreground="#9AA6B2" VerticalAlignment="Center" />
-        <TextBlock Text="Leertaste: Play/Pause · Clip-Kante ziehen: Übergang anpassen · Doppelklick Spur: Kamera wechseln · Strg+Mausrad: Zoom · Strg+Z: Rückgängig"
+        <TextBlock Text="Leertaste: Play/Pause · Clip-Kante ziehen: Übergang anpassen · 1–9: Kamera (bei Wiedergabe Live-Umschnitt) · C/S: am Abspielkopf teilen · Rechtsklick/Doppelklick Spur: Kamera wechseln · Strg+Mausrad: Zoom · Strg+Z: Rückgängig"
                    Grid.Column="1" FontSize="11.5" Foreground="#6E7A88" VerticalAlignment="Center" />
       </Grid>
     </Border>
@@ -63,6 +63,8 @@
             <Button x:Name="CutSelectionBtn" Content="✂ Bereich entfernen" Classes="danger" Margin="0,0,6,0" IsEnabled="False" Click="OnCutSelectionClick" />
             <Button x:Name="ClearSelectionBtn" Content="Auswahl ×" Margin="0,0,10,0" IsEnabled="False" Click="OnClearSelectionClick" />
             <Button x:Name="ProtectMusicBtn" Content="Als Musik schützen" Margin="0,0,10,0" IsEnabled="False" Click="OnProtectMusicClick" />
+            <Button x:Name="SplitBtn" Content="Am Abspielkopf teilen (C)" Margin="0,0,10,0" IsEnabled="False" Click="OnSplitAtPlayheadClick"
+                    ToolTip.Tip="Teilt den Clip am Abspielkopf. Danach tauscht 1–9 nur noch den Teil unter dem Abspielkopf." />
             <Button x:Name="UndoBtn" Content="↩ Rückgängig" Margin="0,0,10,0" IsEnabled="False" Click="OnUndoClick" />
             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0,0,0">
               <TextBlock Text="Grund:" Foreground="#8B949E" VerticalAlignment="Center" FontSize="12" />
@@ -204,7 +206,7 @@
       </Border>
 
       <!-- Center Stage: GPU Video Viewport + Transport -->
-      <Grid Grid.Column="1" RowDefinitions="*,Auto" Margin="16">
+      <Grid Grid.Column="1" RowDefinitions="*,Auto,Auto" Margin="16">
         <Border Grid.Row="0" Background="#07090C" BorderBrush="#262F3B" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
           <Grid>
             <controls:MpvVideoHost x:Name="VideoHost" />
@@ -247,7 +249,18 @@
         </Border>
 
         <!-- Transport Bar -->
-        <Border Grid.Row="1" Background="#141920" BorderBrush="#242C37" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,12,0,0">
+        <!-- Multicam: all cameras at the playhead (Ticket 12) -->
+        <Border x:Name="MulticamBorder" Grid.Row="1" IsVisible="False" Background="#141920" BorderBrush="#242C37" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,10,0,0">
+          <StackPanel Spacing="4">
+            <TextBlock Text="MULTICAM AM ABSPIELKOPF · Klick oder 1–9 tauscht (Auswahl, sonst Clip) · bei Wiedergabe Live-Umschnitt · C teilt"
+                       FontSize="11" Foreground="#7F8C9A" />
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+              <StackPanel x:Name="MulticamPanel" Orientation="Horizontal" />
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Row="2" Background="#141920" BorderBrush="#242C37" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,12,0,0">
           <Grid ColumnDefinitions="*,Auto">
             <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
               <Button x:Name="PlayPauseBtn" Content="▶ Abspielen" Classes="accent" Margin="0,0,8,0" IsEnabled="False" Click="OnPlayPauseClick" />

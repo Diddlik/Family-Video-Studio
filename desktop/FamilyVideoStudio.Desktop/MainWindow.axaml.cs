@@ -75,6 +75,7 @@ public partial class MainWindow : Window
             _mpv.Dispose();
         };
 
+        InitializeCameraSwitching();
         InitializePresets();
         RefreshProjectList();
         _ = RefreshOllamaModelsAsync();
@@ -280,6 +281,7 @@ public partial class MainWindow : Window
             Timeline.SetProject(_project);
             RefreshProjectList();
             RebuildBrightnessPanel();
+            RebuildMulticamPanel();
             EndSyncComparison();
             RebuildSyncPanel();
             UpdateProjectHeader();
@@ -526,7 +528,8 @@ public partial class MainWindow : Window
         CutSelectionBtn.IsEnabled = hasDraft && hasSel && !_busy;
         ClearSelectionBtn.IsEnabled = hasDraft && hasSel && !_busy;
         ProtectMusicBtn.IsEnabled = hasDraft && hasSel && !_busy;
-        UndoBtn.IsEnabled = hasDraft && _undoStack.Count > 0 && !_busy;
+        SplitBtn.IsEnabled = hasDraft && !_busy;
+        UndoBtn.IsEnabled =hasDraft && _undoStack.Count > 0 && !_busy;
         UndoBtn.Content = _undoStack.Count > 0 ? $"↩ Rückgängig ({_undoStack.Count})" : "↩ Rückgängig";
         ApplySmartCutBtn.IsEnabled = hasDraft && !_busy;
         RebuildCatalogBtn.IsEnabled = hasDraft && _ollamaOnline && !_busy;
@@ -1076,6 +1079,7 @@ public partial class MainWindow : Window
         Timeline.SetProject(null);
         RefreshProjectList();
         RebuildBrightnessPanel();
+        RebuildMulticamPanel();
         UpdateProjectHeader();
         UpdateCutButtons();
         Announce($"Projektordner gewechselt: {path}");
@@ -1273,6 +1277,11 @@ public partial class MainWindow : Window
         if (e.Source is TextBox or ComboBox) return;
         if (_project?.Draft is null || _project.Synchronization is null) return;
 
+        if (HandleCameraKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Space)
         {
             OnPlayPauseClick(this, e);

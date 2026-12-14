@@ -52,6 +52,8 @@ public sealed class TimelineControl : Control
     public event Action<int, int>? RestoreCutRequested;
     public event Action<int?, int?>? SelectionChanged;
     public event Action<int, string>? SwitchRecordingRequested;
+    /// <summary>Right click on the tracks: frame under the pointer, for the camera context menu.</summary>
+    public event Action<int>? ClipContextRequested;
     public event Action<MediaSpan, MediaSpan, int>? RollingEditPreview;
     public event Action<int, int>? RollingEditCommitted;
     public event Action? RollingEditEnded;
@@ -541,6 +543,14 @@ public sealed class TimelineControl : Control
 
         var trackW = Math.Max(100, Bounds.Width - HeaderWidth);
         _pointerDownX = pos.X;
+
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+        {
+            if (pos.Y > RulerHeight)
+                ClipContextRequested?.Invoke(Math.Clamp(XToFrame(pos.X, sync, HeaderWidth, trackW), sync.StartFrame, sync.EndFrame - 1));
+            e.Handled = true;
+            return;
+        }
 
         if (e.ClickCount == 2 && pos.Y > RulerHeight)
         {

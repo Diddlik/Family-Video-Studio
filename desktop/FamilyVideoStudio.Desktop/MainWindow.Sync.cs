@@ -413,6 +413,7 @@ public partial class MainWindow
                 _liveBrightness[rec] = level;
         Timeline.SetProject(_project);
         RebuildBrightnessPanel();
+        RebuildMulticamPanel();
         UpdateProjectHeader();
         UpdateCutButtons();
         RebuildSyncPanel();
