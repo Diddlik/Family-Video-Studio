@@ -28,10 +28,12 @@ Erledigt:
 Befund: Sprachmodelle (qwen3-vl:8b, gemma3:12b) beurteilen nicht verlässlich, ob eine Kamera das Gesicht frontal zeigt (Fuji im Profil wurde meist als frontal eingestuft).
 
 Plan:
-- [ ] Lokale Gesichtserkennung (YuNet über ONNX Runtime) in der Signalanalyse: pro Kamera und Abtastbild ein Gesichtswert 0..1 (Größe, Sicherheit, Frontalität aus den Gesichtspunkten).
-- [ ] Kamerawahl im Smart-Schnitt und in der KI-Regie nutzt den Gesichtswert: bei Sprache stark, sonst als Zusatz zur Bildqualität. Wechselt das Gesicht in einer Kamera, folgt der Schnitt.
-- [ ] Die Gesichtsprüfung per Sprachmodell entfällt; das Modell bleibt für Bedeutung und Höhepunkte zuständig.
-- [ ] Tests: Frontalität aus Gesichtspunkten, Dekodierung der Modellausgabe, Kamerawahl bei wechselndem Gesicht; Gegenprobe mit dem echten Konzert.
+- [x] Lokale Gesichtserkennung (YuNet über ONNX Runtime) in der Signalanalyse: pro Kamera und Abtastbild ein Gesichtswert 0..1 (Größe, Sicherheit, Frontalität aus den Gesichtspunkten).
+- [x] Kamerawahl im Smart-Schnitt und in der KI-Regie nutzt den Gesichtswert: bei Sprache stark, sonst als Zusatz zur Bildqualität. Wechselt das Gesicht in einer Kamera, folgt der Schnitt.
+- [x] Die Gesichtsprüfung per Sprachmodell entfällt; das Modell bleibt für Bedeutung und Höhepunkte zuständig.
+- [x] Tests: Frontalität aus Gesichtspunkten, Dekodierung der Modellausgabe, Kamerawahl bei wechselndem Gesicht; Gegenprobe mit dem echten Konzert.
+
+Gegenprobe echtes Konzert (2026-12-15): Gesichtswert während der Gedichte Fuji (Profil) 0,00–0,14, Canon und Handy 0,31–0,93. Smart-Schnitt und KI-Regie zeigen die Fuji in Gedichten nur noch, wo sie als einzige Kamera aufnimmt (0:00–0:10) oder im Übergang zum nächsten Lied, wenn niemand mehr frontal zu sehen ist. Die Analyse dauert mit Gesichtserkennung 29,7 statt 14,7 min (Medien auf Netzlaufwerk); danach ist sie gespeichert. Ein Test mit einem echten Gesichtsfoto fehlt (kein Fixture im Repo).
 
 ## Abnahme
 
