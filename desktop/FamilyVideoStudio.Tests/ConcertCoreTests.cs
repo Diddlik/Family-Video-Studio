@@ -52,7 +52,7 @@ public sealed class ConcertCoreTests : IDisposable
                     [
                         new SyncSourceReport
                         {
-                            SourceIndex = 0, Path = cam1Path, Status = "reference",
+                            SourceIndex = 0, Path = cam1Path, Identity = SourceIdentity.TryRead(cam1Path), Status = "reference",
                             Duration = 6.0, OffsetSeconds = 0.0, Rate = 1.0,
                             Video = new TrackCoverage { StreamIndex = 0, StartFrame = 0, EndFrame = 150 },
                             Audio = new TrackCoverage { StreamIndex = 1, StartFrame = 0, EndFrame = 150 },
@@ -62,7 +62,7 @@ public sealed class ConcertCoreTests : IDisposable
                     [
                         new SyncSourceReport
                         {
-                            SourceIndex = 0, Path = cam2Path, Status = "aligned",
+                            SourceIndex = 0, Path = cam2Path, Identity = SourceIdentity.TryRead(cam2Path), Status = "aligned",
                             Duration = 6.0, OffsetSeconds = 0.0, Rate = 1.0,
                             Video = new TrackCoverage { StreamIndex = 0, StartFrame = 0, EndFrame = 150 },
                             Audio = new TrackCoverage { StreamIndex = 1, StartFrame = 0, EndFrame = 150 },
@@ -106,7 +106,7 @@ public sealed class ConcertCoreTests : IDisposable
     [Fact]
     public void DraftEngine_CutsStartMiddleEnd_ProtectsMusic_AndUndoesCleanly()
     {
-        var project = SampleProject(@"\\Server\Freigabe\Bühne 01.mov", @"\\Server\Freigabe\Seite 01.mov");
+        var project = SampleProject(TestSources.Placeholder("Core-Bühne 01.mov"), TestSources.Placeholder("Core-Seite 01.mov"));
         var initialDigest = project.Draft!.Digest;
 
         // Explicitly marked music is protected against cuts and edge trims.
@@ -137,10 +137,11 @@ public sealed class ConcertCoreTests : IDisposable
     }
 
     [Fact]
-    public void MpvEdlBuilder_EncodesUtf8UncPaths_AndMapsCutTimelineAccurately()
+    public void MpvEdlBuilder_EncodesUtf8Paths_AndMapsCutTimelineAccurately()
     {
-        var unc1 = @"\\Birka\Medien\Konzert 2025\Bühne, Teil 1.mov";
-        var unc2 = @"\\Birka\Medien\Konzert 2025\Seite 01.mov";
+        // The validator checks the file identity, so the sources must exist: a local path with comma and umlaut.
+        var unc1 = TestSources.Placeholder("Bühne, Teil 1.mov");
+        var unc2 = TestSources.Placeholder("Seite 01.mov");
         var project = SampleProject(unc1, unc2);
         ConcertDraftEngine.ApplyCut(project, 50, 100, "break");
 
@@ -166,7 +167,7 @@ public sealed class ConcertCoreTests : IDisposable
     [Fact]
     public void ReplaceClipAtFrame_SwitchesActiveCameraTrackAndPreservesMasterAudio()
     {
-        var project = SampleProject(@"C:\Videos\Bühne.mov", @"C:\Videos\Seite.mov");
+        var project = SampleProject(TestSources.Placeholder("Core-Bühne.mov"), TestSources.Placeholder("Core-Seite.mov"));
         var rec1 = project.Recordings[0].Id;
         var rec2 = project.Recordings[1].Id;
         var audioBefore = project.Draft!.Audio.Select(a => (a.StartFrame, a.EndFrame, a.Recording)).ToList();
@@ -180,7 +181,7 @@ public sealed class ConcertCoreTests : IDisposable
     [Fact]
     public void SmartCutEngine_ConcertPreset_AvoidsLowQualityCameraAndKeepsFullTimeline()
     {
-        var project = SampleProject(@"C:\Videos\Bühne.mov", @"C:\Videos\Seite.mov");
+        var project = SampleProject(TestSources.Placeholder("Core-Bühne.mov"), TestSources.Placeholder("Core-Seite.mov"));
         var rec1 = project.Recordings[0].Id;
         var rec2 = project.Recordings[1].Id;
         // Extend sample project to 30s (750 frames)
@@ -232,7 +233,7 @@ public sealed class ConcertCoreTests : IDisposable
     [Fact]
     public void SmartCutEngine_VacationHighlights_CondensesChronologicallyAndProtectsMusic()
     {
-        var project = SampleProject(@"C:\Videos\Urlaub1.mov", @"C:\Videos\Urlaub2.mov");
+        var project = SampleProject(TestSources.Placeholder("Core-Urlaub1.mov"), TestSources.Placeholder("Core-Urlaub2.mov"));
         var rec1 = project.Recordings[0].Id;
         var rec2 = project.Recordings[1].Id;
         const int totalFrames = 3000; // 120s
@@ -318,7 +319,7 @@ public sealed class ConcertCoreTests : IDisposable
     [Fact]
     public void MoveCutBoundary_RollsTransitionCleanlyAndRespectsSourceCoverage()
     {
-        var project = SampleProject(@"C:\Videos\Bühne.mov", @"C:\Videos\Seite.mov");
+        var project = SampleProject(TestSources.Placeholder("Core-Bühne.mov"), TestSources.Placeholder("Core-Seite.mov"));
         var rec1 = project.Recordings[0].Id;
         var rec2 = project.Recordings[1].Id;
         // Restrict cam2 coverage to [35..150) so rolling left stops at 35!
@@ -556,7 +557,7 @@ public sealed class ConcertCoreTests : IDisposable
     [Fact]
     public void SceneDetector_DetectsAudioTransitions_VisualCuts_ClipBoundaries_AndBestFrame()
     {
-        var project = SampleProject(@"C:\Videos\Clip1.mov", @"C:\Videos\Clip2.mov");
+        var project = SampleProject(TestSources.Placeholder("Core-Clip1.mov"), TestSources.Placeholder("Core-Clip2.mov"));
         var rec1 = project.Recordings[0].Id;
         const int totalFrames = 500; // 20s
         project.Synchronization!.EndFrame = totalFrames;
@@ -566,13 +567,13 @@ public sealed class ConcertCoreTests : IDisposable
         [
             new SyncSourceReport
             {
-                SourceIndex = 0, Path = @"C:\Videos\Clip1.mov", Status = "reference", Duration = 10, OffsetSeconds = 0, Rate = 1,
+                SourceIndex = 0, Path = TestSources.Placeholder("Core-Clip1.mov"), Status = "reference", Duration = 10, OffsetSeconds = 0, Rate = 1,
                 Video = new TrackCoverage { StreamIndex = 0, StartFrame = 0, EndFrame = 250 },
                 Audio = new TrackCoverage { StreamIndex = 1, StartFrame = 0, EndFrame = 250 },
             },
             new SyncSourceReport
             {
-                SourceIndex = 1, Path = @"C:\Videos\Clip2.mov", Status = "reference", Duration = 10, OffsetSeconds = 10, Rate = 1,
+                SourceIndex = 1, Path = TestSources.Placeholder("Core-Clip2.mov"), Status = "reference", Duration = 10, OffsetSeconds = 10, Rate = 1,
                 Video = new TrackCoverage { StreamIndex = 0, StartFrame = 250, EndFrame = 500 },
                 Audio = new TrackCoverage { StreamIndex = 1, StartFrame = 250, EndFrame = 500 },
             },

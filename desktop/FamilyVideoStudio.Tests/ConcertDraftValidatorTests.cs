@@ -10,8 +10,10 @@ public sealed class ConcertDraftValidatorTests
     private const string Rec2 = "22222222222222222222222222222222";
 
     // Two cameras, 150 frames (6 s) each, fully synchronized; digests are consistent.
-    private static ProjectDocument ValidProject(string cam1 = @"C:\Videos\Bühne.mov", string cam2 = @"C:\Videos\Seite.mov")
+    private static ProjectDocument ValidProject(string? cam1 = null, string? cam2 = null)
     {
+        cam1 ??= TestSources.Placeholder("Validator-Bühne.mov");
+        cam2 ??= TestSources.Placeholder("Validator-Seite.mov");
         var doc = new ProjectDocument
         {
             Id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -59,6 +61,7 @@ public sealed class ConcertDraftValidatorTests
     private static SyncSourceReport Source(string path, string status) => new()
     {
         SourceIndex = 0, Path = path, Status = status, Duration = 6.0, OffsetSeconds = 0.0, Rate = 1.0,
+        Identity = SourceIdentity.TryRead(path),
         Video = new TrackCoverage { StreamIndex = 0, StartFrame = 0, EndFrame = 150 },
         Audio = new TrackCoverage { StreamIndex = 1, StartFrame = 0, EndFrame = 150 },
     };

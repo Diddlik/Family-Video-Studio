@@ -99,7 +99,12 @@ public static class ConcertDraftValidator
                 var source = sources[index];
                 if (source.SourceIndex != index)
                     throw new ConcertDraftValidationException("Berechne die Synchronisation für den Schnittentwurf erneut.");
-                if (source.Identity is not null && source.Identity != SourceIdentity.TryRead(source.Path))
+                var current = SourceIdentity.TryRead(source.Path);
+                // Without a recorded identity the file cannot be checked. Only a source that was missing at
+                // synchronization time and is still missing may lack it, as in the predecessor.
+                if (source.Identity is null && (SafeSync.Contains(source.Status) || current is not null))
+                    throw new ConcertDraftValidationException(LegacyProjectMessage);
+                if (source.Identity != current)
                     throw new ConcertDraftValidationException($"Quelldatei geändert oder nicht verfügbar. Synchronisiere erneut: {source.Path}");
                 if (SafeSync.Contains(source.Status))
                     resolved[(recording, index)] = source;

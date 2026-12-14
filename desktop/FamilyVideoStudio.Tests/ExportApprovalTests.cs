@@ -40,7 +40,6 @@ public sealed class ExportApprovalTests : IDisposable
     [Fact]
     public async Task Export_WithCompleteApprovalOfGaplessDraft_RendersCompleteMp4()
     {
-        WriteCameras();
         var project = Project(masterAudioEnd: 150);
 
         ConcertDraftEngine.MarkPreviewChecked(project);
@@ -122,7 +121,6 @@ public sealed class ExportApprovalTests : IDisposable
     [Fact]
     public async Task DraftWithGaps_ApprovedAsIncomplete_ExportsAndSurvivesReopen()
     {
-        WriteCameras();
         var store = new ProjectStore(Path.Combine(_tempDir, "Projekte"));
         var project = Project(masterAudioEnd: 100);
         Assert.Equal(["Ton: 4,00–6,00 s"], ConcertDraftEngine.DescribeSourceGaps(project));
@@ -156,6 +154,8 @@ public sealed class ExportApprovalTests : IDisposable
     {
         var cam1 = Path.Combine(_tempDir, "Bühne.mov");
         var cam2 = Path.Combine(_tempDir, "Seite.mov");
+        if (!File.Exists(cam1))
+            WriteCameras(); // the validator checks the identity of every source file
         var doc = new ProjectDocument
         {
             Id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -209,6 +209,7 @@ public sealed class ExportApprovalTests : IDisposable
     private static SyncSourceReport Source(string path, string status) => new()
     {
         SourceIndex = 0, Path = path, Status = status,
+        Identity = SourceIdentity.TryRead(path),
         Duration = 6.0, OffsetSeconds = 0.0, Rate = 1.0,
         Video = new TrackCoverage { StreamIndex = 0, StartFrame = 0, EndFrame = 150 },
         Audio = new TrackCoverage { StreamIndex = 1, StartFrame = 0, EndFrame = 150 },
