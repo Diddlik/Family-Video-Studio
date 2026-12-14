@@ -36,9 +36,11 @@ KI-Regie und Smart-Schnitt erzeugen Entwürfe automatisch. Ein unabhängiger Val
   - Helligkeit (bekannte Aufnahme, −50 bis 100, keine 0-Einträge) und Lückenwarnungen.
 - Ablehnungen werfen `ConcertDraftValidationException` (abgeleitet von `InvalidOperationException`) mit Grund und, wo möglich, `Frame` und „Zeitstelle: m:ss,ff“ in der Meldung.
 - Aufrufe: `MpvEdlBuilder.Build` (Vorschau), `ConcertExporter.ExportMp4Async` (vor dem Rendern), `SmartCutEngine.Apply` und `AiDirectorEngine.ApplyAsync`. Beide Engines arbeiten jetzt auf einer Kopie (`ConcertDraftEngine.CloneDraft`) und übernehmen den Vorschlag erst nach bestandener Prüfung. Die UI meldet „KI-Vorschlag abgelehnt und nicht übernommen: …“ und sperrt die Vorschau bei ungültigem Entwurf.
-- Tests: neue Datei `ConcertDraftValidatorTests.cs` (30 Tests) mit manipulierten Entwürfen für jede Ablehnungsart, darunter Kürzung durch Musik und unsichere Kamera, sowie Integrationstests für echte Synchronisation mit Speichern und Laden, Vorschau, Export, Smart-Schnitt und KI-Regie.
+- Tests: neue Datei `ConcertDraftValidatorTests.cs` mit manipulierten Entwürfen für jede Ablehnungsart, darunter Kürzung durch Musik und unsichere Kamera, sowie Integrationstests für echte Synchronisation mit Speichern und Laden, Vorschau, Export, Smart-Schnitt und KI-Regie.
 - Angepasste Bestandstests in `ConcertCoreTests.cs`: `SampleProject` nutzte den Platzhalter `SyncDigest = "deadbeef"`, und drei Tests verlängerten den Sync-Bericht nachträglich, ohne die Digests zu erneuern. Beides verstößt gegen die Regel, dass der Entwurf zur aktuellen Synchronisation gehören muss. Jetzt wird der echte Sync-Digest berechnet bzw. nach der Änderung erneuert (`ResealAfterSyncChange`).
-- `dotnet build desktop/FamilyVideoStudio.sln`: 0 Warnungen, 0 Fehler. `dotnet test desktop/FamilyVideoStudio.sln`: 42/42 bestanden.
+- Nach Merge von Ticket 15 (Exportfreigabe): `ConcertDraftEngine.ApproveExport` prüft ebenfalls mit dem Validator. `ConcertExporter` prüft zuerst die Freigabe und dann den Validator, vor dem Rendern. Die Fixture in `ExportApprovalTests.cs` nutzte ebenfalls `SyncDigest = "deadbeef"` und berechnet jetzt den echten Sync-Digest.
+- Die Testdatei `ConcertDraftValidatorTests.cs` enthält 31 Tests.
+- `dotnet build desktop/FamilyVideoStudio.sln`: 0 Warnungen, 0 Fehler. `dotnet test desktop/FamilyVideoStudio.sln`: 50/50 bestanden.
 
 Offene Punkte:
 - Projekte ohne `identity` (vor diesem Ticket synchronisiert) werden ohne Dateikennungsprüfung akzeptiert. Nach erneuter Synchronisation greift die Prüfung.

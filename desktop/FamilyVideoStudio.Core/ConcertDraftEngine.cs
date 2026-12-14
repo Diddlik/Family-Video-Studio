@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -437,6 +438,62 @@ public static class ConcertDraftEngine
             throw new InvalidOperationException("Der Schnittentwurf muss mindestens einen Frame enthalten.");
     }
 
+    /// <summary>
+    /// Approves the reviewed draft for export, bound to its digest. Any later draft change clears it.
+    /// </summary>
+    public static void ApproveExport(ProjectDocument project, bool incomplete)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        ConcertDraftValidator.Validate(project, draft);
+        if (draft.Warnings.Count > 0 && !incomplete)
+        {
+            var first = draft.Warnings.MinBy(w => w.StartFrame)!;
+            throw new InvalidOperationException(
+                $"Quelllücke bei {FormatSpanSeconds(first, report.Fps)} im Original. Gib die geprüfte Fassung ausdrücklich als unvollständig frei.");
+        }
+        if (draft.Warnings.Count == 0 && incomplete)
+            throw new InvalidOperationException("Die Schnittfassung hat keine Quelllücken. Gib sie als vollständig frei.");
+        project.ExportApproval = new ExportApproval
+        {
+            Digest = draft.Digest,
+            Mode = incomplete ? "incomplete" : "complete",
+        };
+    }
+
+    /// <summary>
+    /// Lists the source gaps of the draft in original time, e.g. "Ton: 4,00–6,00 s", for the approval confirmation.
+    /// </summary>
+    public static List<string> DescribeSourceGaps(ProjectDocument project)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        return draft.Warnings
+            .OrderBy(w => w.StartFrame)
+            .ThenBy(w => w.Kind, StringComparer.Ordinal)
+            .Select(w => $"{(w.Kind == "audio" ? "Ton" : "Bild")}: {FormatSpanSeconds(w, report.Fps)}")
+            .ToList();
+    }
+
+    private static string FormatSpanSeconds(WarningSpan span, int fps)
+    {
+        var culture = CultureInfo.GetCultureInfo("de-DE");
+        var start = (span.StartFrame / (double)fps).ToString("0.00", culture);
+        var end = (span.EndFrame / (double)fps).ToString("0.00", culture);
+        return $"{start}–{end} s";
+    }
+
+    /// <summary>
+    /// Returns the current export approval when it still belongs to the reviewed draft, otherwise throws.
+    /// </summary>
+    public static ExportApproval RequireApprovedExport(ProjectDocument project)
+    {
+        var approval = project.ExportApproval;
+        if (approval is null || !IsExportApproved(project))
+            throw new InvalidOperationException("Gib zuerst die aktuelle Schnittfassung frei.");
+        return approval;
+    }
+
     public static string ComputeDraftDigest(DraftDocument draft)
     {
         var canonical = new SortedDictionary<string, object?>(StringComparer.Ordinal)
@@ -557,6 +614,16 @@ public static class ConcertDraftEngine
         draft.Digest = ComputeDraftDigest(draft);
         project.ExportApproval = null;
     }
+
+    /// <summary>
+    /// True when the stored approval belongs to the current draft and fits its gaps, so export is allowed.
+    /// </summary>
+    public static bool IsExportApproved(ProjectDocument project) =>
+        project.ExportApproval is { } approval
+        && project.Draft is { } draft
+        && approval.Digest == draft.Digest
+        && draft.Digest == ComputeDraftDigest(draft)
+        && approval.Mode == (draft.Warnings.Count > 0 ? "incomplete" : "complete");
 
     private static List<WarningSpan> BuildWarnings(DraftDocument draft)
     {

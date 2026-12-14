@@ -390,22 +390,34 @@ public sealed class ConcertDraftValidatorTests
     }
 
     [Fact]
-    public async Task Export_RefusesManipulatedDraftBeforeRendering()
+    public async Task Export_RefusesApprovedDraftThatNoLongerMatchesSyncBeforeRendering()
     {
         var dir = NewTempDir();
         try
         {
             var project = ValidProject();
-            project.Draft!.Video[0].Recording = Rec2;
+            ConcertDraftEngine.ApproveExport(project, incomplete: false);
+            // The approved draft no longer matches the synchronization: the side camera became unsafe.
+            project.Synchronization!.Recordings[Rec2][0].Status = "uncertain";
 
             await Assert.ThrowsAsync<ConcertDraftValidationException>(() => ConcertExporter.ExportMp4Async(project, dir));
             Assert.False(Directory.Exists(Path.Combine(dir, "Exporte")));
-            Assert.Null(project.ExportApproval);
         }
         finally
         {
             DeleteTempDir(dir);
         }
+    }
+
+    [Fact]
+    public void Approval_RefusesManipulatedDraft()
+    {
+        var project = ValidProject();
+        project.Draft!.Video[0].Recording = "33333333333333333333333333333333";
+        Reseal(project);
+
+        Assert.Throws<ConcertDraftValidationException>(() => ConcertDraftEngine.ApproveExport(project, incomplete: false));
+        Assert.Null(project.ExportApproval);
     }
 
     [Fact]

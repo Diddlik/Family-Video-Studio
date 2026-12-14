@@ -525,7 +525,99 @@ public partial class MainWindow : Window
         UndoBtn.Content = _undoStack.Count > 0 ? $"↩ Rückgängig ({_undoStack.Count})" : "↩ Rückgängig";
         ApplySmartCutBtn.IsEnabled = hasDraft && !_busy;
         RebuildCatalogBtn.IsEnabled = hasDraft && _ollamaOnline && !_busy;
-        ExportBtn.IsEnabled = hasDraft && !_busy;
+        UpdateApprovalUi(hasDraft);
+    }
+
+    private void UpdateApprovalUi(bool hasDraft)
+    {
+        var approved = hasDraft && ConcertDraftEngine.IsExportApproved(_project!);
+        var hasGaps = hasDraft && _project!.Draft!.Warnings.Count > 0;
+        ApproveBtn.Content = hasGaps ? "Als unvollständig freigeben" : "Geprüfte Fassung freigeben";
+        ApproveBtn.IsEnabled = hasDraft && !approved && !_busy;
+        ExportBtn.IsEnabled = approved && !_busy;
+
+        if (!hasDraft)
+        {
+            ApprovalBadge.Text = "Freigabe —";
+            ApprovalBadge.Foreground = new SolidColorBrush(Color.Parse("#9AA6B2"));
+            return;
+        }
+        var lastExport = _project!.FinalExport is { } fe && fe.Digest == _project.Draft!.Digest ? fe : null;
+        ApprovalBadge.Text = (approved, lastExport) switch
+        {
+            (true, not null) => $"Exportiert: {Path.GetFileName(lastExport.Path)}",
+            (true, null) => _project.ExportApproval!.Mode == "incomplete" ? "Unvollständig freigegeben" : "Freigegeben",
+            _ => "Nicht freigegeben",
+        };
+        ApprovalBadge.Foreground = new SolidColorBrush(Color.Parse(approved ? "#9EE0D2" : "#F2C26B"));
+    }
+
+    private async void OnApproveClick(object? sender, RoutedEventArgs e)
+    {
+        if (_project?.Draft is null || _project.Synchronization is null || _busy) return;
+        var incomplete = _project.Draft.Warnings.Count > 0;
+        if (incomplete)
+        {
+            var gaps = ConcertDraftEngine.DescribeSourceGaps(_project);
+            var confirmed = await ConfirmAsync(
+                "Als unvollständig freigeben",
+                "Diese Schnittfassung hat Quelllücken. Im Export bleiben diese Stellen schwarz oder still. Zeiten im Original:",
+                gaps,
+                "Als unvollständig freigeben");
+            if (!confirmed || _project?.Draft is null) return;
+        }
+        try
+        {
+            ConcertDraftEngine.ApproveExport(_project, incomplete);
+            _store.SaveAtomic(_project);
+            Announce(incomplete
+                ? "Geprüfte Fassung als unvollständig freigegeben. Finalexport ist jetzt möglich."
+                : "Geprüfte Fassung freigegeben. Finalexport ist jetzt möglich.");
+        }
+        catch (Exception ex)
+        {
+            Announce($"Freigabe fehlgeschlagen: {ex.Message}", isError: true);
+        }
+        UpdateCutButtons();
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string message, IReadOnlyList<string> items, string confirmText)
+    {
+        var confirmed = false;
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 460,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        var list = new StackPanel { Spacing = 2, Margin = new Thickness(12, 0, 0, 0) };
+        foreach (var item in items)
+            list.Children.Add(new TextBlock { Text = $"• {item}" });
+        var confirmBtn = new Button { Content = confirmText, Classes = { "accent" } };
+        confirmBtn.Click += (_, _) => { confirmed = true; dialog.Close(); };
+        var cancelBtn = new Button { Content = "Abbrechen" };
+        cancelBtn.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(18),
+            Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+                new ScrollViewer { MaxHeight = 240, Content = list },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { cancelBtn, confirmBtn },
+                },
+            },
+        };
+        await dialog.ShowDialog(this);
+        return confirmed;
     }
 
     private void ExecuteDraftEdit(Action editAction, string successMessage, int? focusFrame = null)
@@ -1131,8 +1223,7 @@ public partial class MainWindow : Window
         Announce("Finalexport (1080p MP4) wird aus den Originalen gerendert …");
         try
         {
-            var allowIncomplete = _project.Draft.Warnings.Count > 0;
-            var info = await ConcertExporter.ExportMp4Async(_project, _store.DirectoryPath, allowIncomplete);
+            var info = await ConcertExporter.ExportMp4Async(_project, _store.DirectoryPath);
             _store.SaveAtomic(_project);
             Announce($"Finalexport fertig: {info.Path}");
         }

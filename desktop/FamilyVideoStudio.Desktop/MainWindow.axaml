@@ -26,12 +26,16 @@
           <Border Background="#1B222C" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="6" Padding="10,5">
             <TextBlock x:Name="DurationBadge" Text="Filmdauer —" FontSize="12.5" Foreground="#9EE0D2" />
           </Border>
+          <Border Background="#1B222C" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="6" Padding="10,5">
+            <TextBlock x:Name="ApprovalBadge" Text="Freigabe —" FontSize="12.5" Foreground="#9AA6B2" />
+          </Border>
         </StackPanel>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button x:Name="NewProjectBtn" Content="+ Neues Projekt" Classes="accent" Click="OnNewProjectClick" />
           <Button x:Name="PickFolderBtn" Content="Ordner …" Click="OnPickFolderClick" />
           <Button x:Name="RefreshBtn" Content="Aktualisieren" Click="OnRefreshProjectsClick" />
+          <Button x:Name="ApproveBtn" Content="Geprüfte Fassung freigeben" IsEnabled="False" Click="OnApproveClick" />
           <Button x:Name="ExportBtn" Content="Finalexport (1080p MP4)" IsEnabled="False" Click="OnExportClick" />
         </StackPanel>
       </Grid>
