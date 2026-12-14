@@ -245,6 +245,18 @@
               <TextBlock x:Name="MonitorHudText" Text="Bereit" FontSize="12.5" Foreground="#E6EDF3" />
             </Border>
 
+            <!-- Preview blocked by the validator: native video hosts are hidden so this stays visible -->
+            <Border x:Name="PreviewBlockedBanner" IsVisible="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560"
+                    Background="#EE161C24" BorderBrush="#D29922" BorderThickness="1" CornerRadius="8" Padding="20">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Vorschau gesperrt" FontSize="16" FontWeight="SemiBold" Foreground="#F2CC60" />
+                <TextBlock x:Name="PreviewBlockedText" TextWrapping="Wrap" Foreground="#C9D1D9" FontSize="13" />
+                <Button x:Name="PreviewBlockedResyncBtn" Content="Jetzt neu synchronisieren" HorizontalAlignment="Left"
+                        Padding="12,6" Click="OnPreviewBlockedResyncClick" />
+              </StackPanel>
+            </Border>
+
             <!-- Missing libmpv info banner (hidden when libmpv is active) -->
             <Border x:Name="MpvMissingBanner" IsVisible="False"
                     HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"

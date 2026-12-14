@@ -299,8 +299,8 @@ public partial class MainWindow : Window
 
             var inFrame = ConcertDraftEngine.LeadingCutEnd(_project.Draft, _project.Synchronization);
             Timeline.PlayheadFrame = Math.Min(_project.Synchronization.EndFrame - 1, inFrame);
-            ReloadPlayback(keepFrame: Timeline.PlayheadFrame, autoPlay: false);
-            Announce($"Projekt „{_project.Name}“ geöffnet. Leertaste startet GPU-Wiedergabe.");
+            if (ReloadPlayback(keepFrame: Timeline.PlayheadFrame, autoPlay: false))
+                Announce($"Projekt „{_project.Name}“ geöffnet. Leertaste startet GPU-Wiedergabe.");
         }
         catch (Exception ex)
         {
@@ -308,10 +308,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ReloadPlayback(int keepFrame, bool autoPlay)
+    /// <summary>Loads the current draft into the monitor. Returns false when the validator blocks the preview.</summary>
+    private bool ReloadPlayback(int keepFrame, bool autoPlay)
     {
         if (_project?.Draft is null || _project.Synchronization is null)
-            return;
+            return false;
 
         string? blackPath = null;
         string? silencePath = null;
@@ -335,9 +336,11 @@ public partial class MainWindow : Window
             _activeEdlDigest = null;
             _mpv.Pause();
             MonitorHudText.Text = "Vorschau gesperrt: Schnittentwurf ungültig.";
+            ShowPreviewBlocked(ex.Message);
             Announce($"Vorschau gesperrt, der Schnittentwurf ist ungültig: {ex.Message}", isError: true);
-            return;
+            return false;
         }
+        ShowPreviewBlocked(null);
         var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var videoPath = Path.Combine(_edlDir!, $"{_project.Id}_video.edl");
         var audioPath = Path.Combine(_edlDir!, $"{_project.Id}_audio.edl");
@@ -354,6 +357,31 @@ public partial class MainWindow : Window
         }
         UpdateMonitorHud(keepFrame);
         ApplyLiveBrightnessForFrame(keepFrame);
+        return true;
+    }
+
+    /// <summary>
+    /// The libmpv monitor is a native child window that covers Avalonia overlays (airspace).
+    /// While the preview is blocked it is hidden, so the reason and the way out stay visible.
+    /// </summary>
+    private void ShowPreviewBlocked(string? reason)
+    {
+        var blocked = reason is not null;
+        PreviewBlockedBanner.IsVisible = blocked;
+        PreviewBlockedText.Text = reason ?? "";
+        VideoHost.IsVisible = !blocked;
+    }
+
+    private async void OnPreviewBlockedResyncClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await ResynchronizeAsync("Projekt neu synchronisiert. Die Vorschau ist wieder verfügbar.");
+        }
+        catch (Exception ex)
+        {
+            Announce($"Neu synchronisieren fehlgeschlagen: {ex.Message}", isError: true);
+        }
     }
 
     private void RebuildBrightnessPanel()

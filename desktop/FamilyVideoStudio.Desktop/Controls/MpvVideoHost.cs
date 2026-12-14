@@ -10,6 +10,7 @@ public sealed class MpvVideoHost : NativeControlHost
     private const int WsVisible = 0x10000000;
     private const int WsClipSiblings = 0x04000000;
     private const int WsClipChildren = 0x02000000;
+    private const int SsBlackRect = 0x00000004; // empty monitor stays black, not white
 
     public nint HostHwnd { get; private set; }
 
@@ -23,7 +24,7 @@ public sealed class MpvVideoHost : NativeControlHost
                 0,
                 "STATIC",
                 "",
-                WsChild | WsVisible | WsClipSiblings | WsClipChildren,
+                WsChild | WsVisible | WsClipSiblings | WsClipChildren | SsBlackRect,
                 0, 0, 640, 360,
                 parent.Handle,
                 0,
