@@ -1,0 +1,9 @@
+__pycache__/
+.test-media-*/
+desktop/**/bin/
+desktop/**/obj/
+desktop/.nuget/
+desktop/FamilyVideoStudio.Desktop/native/libmpv-2.dll
+.git-mvp/
+.worktrees/
+.claude/worktrees/

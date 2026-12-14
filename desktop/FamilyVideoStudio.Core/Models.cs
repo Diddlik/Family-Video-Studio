@@ -1,0 +1,357 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace FamilyVideoStudio.Core;
+
+public sealed class ProjectSummary
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public bool HasDraft { get; init; }
+    public int RecordingCount { get; init; }
+}
+
+public sealed class ProjectDocument
+{
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; set; } = 1;
+
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("profile")]
+    public string Profile { get; set; } = "konzert";
+
+    [JsonPropertyName("recordings")]
+    public List<RecordingEntry> Recordings { get; set; } = [];
+
+    [JsonPropertyName("master")]
+    public string? Master { get; set; }
+
+    [JsonPropertyName("revision")]
+    public int Revision { get; set; }
+
+    [JsonPropertyName("sync_settings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<JsonElement>? SyncSettings { get; set; }
+
+    [JsonPropertyName("synchronization")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SyncReport? Synchronization { get; set; }
+
+    [JsonPropertyName("draft")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DraftDocument? Draft { get; set; }
+
+    [JsonPropertyName("export_approval")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExportApproval? ExportApproval { get; set; }
+
+    [JsonPropertyName("final_export")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FinalExportInfo? FinalExport { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class RecordingEntry
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("sources")]
+    public List<string> Sources { get; set; } = [];
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class SyncReport
+{
+    [JsonPropertyName("fps")]
+    public int Fps { get; set; } = 25;
+
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+
+    [JsonPropertyName("duration_frames")]
+    public int DurationFrames { get; set; }
+
+    [JsonPropertyName("master")]
+    public string? Master { get; set; }
+
+    [JsonPropertyName("suggested_master")]
+    public string? SuggestedMaster { get; set; }
+
+    [JsonPropertyName("master_timeline_complete")]
+    public bool MasterTimelineComplete { get; set; }
+
+    [JsonPropertyName("recordings")]
+    public Dictionary<string, List<SyncSourceReport>> Recordings { get; set; } = new();
+
+    [JsonPropertyName("master_audio")]
+    public MasterAudioReport MasterAudio { get; set; } = new();
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class SyncSourceReport
+{
+    [JsonPropertyName("source_index")]
+    public int SourceIndex { get; set; }
+
+    [JsonPropertyName("path")]
+    public string Path { get; set; } = "";
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "";
+
+    [JsonPropertyName("duration")]
+    public double Duration { get; set; }
+
+    [JsonPropertyName("offset_seconds")]
+    public double OffsetSeconds { get; set; }
+
+    [JsonPropertyName("rate")]
+    public double Rate { get; set; } = 1.0;
+
+    [JsonPropertyName("video")]
+    public TrackCoverage? Video { get; set; }
+
+    [JsonPropertyName("audio")]
+    public TrackCoverage? Audio { get; set; }
+
+    [JsonPropertyName("reason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reason { get; set; }
+
+    [JsonPropertyName("audio_error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AudioError { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class TrackCoverage
+{
+    [JsonPropertyName("stream_index")]
+    public int StreamIndex { get; set; }
+
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+}
+
+public sealed class MasterAudioReport
+{
+    [JsonPropertyName("segments")]
+    public List<MasterAudioSegment> Segments { get; set; } = [];
+
+    [JsonPropertyName("gaps")]
+    public List<JsonElement> Gaps { get; set; } = [];
+}
+
+public sealed class MasterAudioSegment
+{
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+
+    [JsonPropertyName("recording")]
+    public string? Recording { get; set; }
+
+    [JsonPropertyName("source_index")]
+    public int? SourceIndex { get; set; }
+
+    [JsonPropertyName("stream_index")]
+    public int? StreamIndex { get; set; }
+
+    [JsonPropertyName("kind")]
+    public string? Kind { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class DraftDocument
+{
+    [JsonPropertyName("sync_digest")]
+    public string SyncDigest { get; set; } = "";
+
+    [JsonPropertyName("digest")]
+    public string Digest { get; set; } = "";
+
+    [JsonPropertyName("preview")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Preview { get; set; }
+
+    [JsonPropertyName("direction")]
+    public DirectionSpec Direction { get; set; } = new();
+
+    [JsonPropertyName("sections")]
+    public List<SectionSpan> Sections { get; set; } = [];
+
+    [JsonPropertyName("cuts")]
+    public List<FrameSpan> Cuts { get; set; } = [];
+
+    [JsonPropertyName("brightness")]
+    public Dictionary<string, int> Brightness { get; set; } = new();
+
+    [JsonPropertyName("video")]
+    public List<MediaSpan> Video { get; set; } = [];
+
+    [JsonPropertyName("audio")]
+    public List<MediaSpan> Audio { get; set; } = [];
+
+    [JsonPropertyName("warnings")]
+    public List<WarningSpan> Warnings { get; set; } = [];
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class DirectionSpec
+{
+    [JsonPropertyName("prompt")]
+    public string Prompt { get; set; } = "";
+
+    [JsonPropertyName("preferred")]
+    public List<string> Preferred { get; set; } = [];
+
+    [JsonPropertyName("restricted")]
+    public bool Restricted { get; set; }
+
+    [JsonPropertyName("shot_frames")]
+    public int ShotFrames { get; set; } = 200;
+}
+
+public sealed class FrameSpan
+{
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+
+    public FrameSpan Clone() => new() { StartFrame = StartFrame, EndFrame = EndFrame };
+}
+
+public sealed class SectionSpan
+{
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = "protected";
+
+    public SectionSpan Clone() => new() { StartFrame = StartFrame, EndFrame = EndFrame, Kind = Kind };
+}
+
+public sealed class MediaSpan
+{
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+
+    [JsonPropertyName("recording")]
+    public string? Recording { get; set; }
+
+    [JsonPropertyName("source_index")]
+    public int? SourceIndex { get; set; }
+
+    [JsonPropertyName("stream_index")]
+    public int? StreamIndex { get; set; }
+
+    public MediaSpan Clone() => new()
+    {
+        StartFrame = StartFrame,
+        EndFrame = EndFrame,
+        Recording = Recording,
+        SourceIndex = SourceIndex,
+        StreamIndex = StreamIndex,
+    };
+}
+
+public sealed class WarningSpan
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = "";
+
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+}
+
+public sealed class ExportApproval
+{
+    [JsonPropertyName("digest")]
+    public string Digest { get; set; } = "";
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "complete";
+}
+
+public sealed class FinalExportInfo
+{
+    [JsonPropertyName("digest")]
+    public string Digest { get; set; } = "";
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "complete";
+
+    [JsonPropertyName("path")]
+    public string Path { get; set; } = "";
+
+    [JsonPropertyName("width")]
+    public int Width { get; set; }
+
+    [JsonPropertyName("height")]
+    public int Height { get; set; }
+
+    [JsonPropertyName("fps")]
+    public int Fps { get; set; }
+
+    [JsonPropertyName("gaps")]
+    public List<ExportGapInfo> Gaps { get; set; } = [];
+}
+
+public sealed class ExportGapInfo
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = "";
+
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+
+    [JsonPropertyName("export_start_frame")]
+    public int ExportStartFrame { get; set; }
+
+    [JsonPropertyName("export_end_frame")]
+    public int ExportEndFrame { get; set; }
+}

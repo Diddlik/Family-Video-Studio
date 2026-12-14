@@ -1,0 +1,577 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace FamilyVideoStudio.Core;
+
+public sealed record DraftSnapshot(
+    List<SectionSpan> Sections,
+    List<FrameSpan> Cuts,
+    List<MediaSpan> Video);
+
+public static class ConcertDraftEngine
+{
+    public const int BrightnessMin = -50;
+    public const int BrightnessMax = 100;
+
+    private static readonly HashSet<string> SectionKinds = ["protected", "music", "announcement", "applause", "break"];
+    private static readonly HashSet<string> TrimmableKinds = ["announcement", "applause", "break"];
+    private static readonly HashSet<string> SafeSync = ["reference", "aligned", "manual"];
+
+    public static DraftSnapshot CaptureSnapshot(DraftDocument draft) =>
+        new(
+            draft.Sections.Select(s => s.Clone()).ToList(),
+            draft.Cuts.Select(c => c.Clone()).ToList(),
+            draft.Video.Select(v => v.Clone()).ToList());
+
+    public static int LeadingCutEnd(DraftDocument draft, SyncReport report) =>
+        draft.Cuts.Count > 0 && draft.Cuts[0].StartFrame == report.StartFrame
+            ? draft.Cuts[0].EndFrame
+            : report.StartFrame;
+
+    public static int TrailingCutStart(DraftDocument draft, SyncReport report) =>
+        draft.Cuts.Count > 0 && draft.Cuts[^1].EndFrame == report.EndFrame
+            ? draft.Cuts[^1].StartFrame
+            : report.EndFrame;
+
+    public static List<(int Start, int End)> KeptIntervals(IEnumerable<FrameSpan> cuts, int startFrame, int endFrame)
+    {
+        var result = new List<(int, int)>();
+        var pos = startFrame;
+        foreach (var cut in cuts.OrderBy(c => c.StartFrame))
+        {
+            if (cut.StartFrame > pos)
+                result.Add((pos, cut.StartFrame));
+            pos = Math.Max(pos, cut.EndFrame);
+        }
+        if (pos < endFrame)
+            result.Add((pos, endFrame));
+        return result;
+    }
+
+    public static List<FrameSpan> MergeSpans(IEnumerable<FrameSpan> spans)
+    {
+        var merged = new List<FrameSpan>();
+        foreach (var entry in spans.OrderBy(s => s.StartFrame).ThenBy(s => s.EndFrame))
+        {
+            if (merged.Count > 0 && entry.StartFrame <= merged[^1].EndFrame)
+            {
+                merged[^1].EndFrame = Math.Max(merged[^1].EndFrame, entry.EndFrame);
+            }
+            else
+            {
+                merged.Add(entry.Clone());
+            }
+        }
+        return merged;
+    }
+
+    public static List<MediaSpan> Inside(IEnumerable<MediaSpan> clips, IEnumerable<(int Start, int End)> intervals)
+    {
+        var result = new List<MediaSpan>();
+        foreach (var (start, end) in intervals)
+        {
+            foreach (var clip in clips)
+            {
+                var first = Math.Max(start, clip.StartFrame);
+                var last = Math.Min(end, clip.EndFrame);
+                if (first < last)
+                {
+                    result.Add(new MediaSpan
+                    {
+                        StartFrame = first,
+                        EndFrame = last,
+                        Recording = clip.Recording,
+                        SourceIndex = clip.SourceIndex,
+                        StreamIndex = clip.StreamIndex,
+                    });
+                }
+            }
+        }
+        return result;
+    }
+
+    public static List<MediaSpan> CompactVideo(IEnumerable<MediaSpan> clips)
+    {
+        var compacted = new List<MediaSpan>();
+        foreach (var clip in clips.OrderBy(c => c.StartFrame))
+        {
+            if (compacted.Count > 0
+                && compacted[^1].EndFrame == clip.StartFrame
+                && compacted[^1].Recording == clip.Recording
+                && compacted[^1].SourceIndex == clip.SourceIndex
+                && compacted[^1].StreamIndex == clip.StreamIndex)
+            {
+                compacted[^1].EndFrame = clip.EndFrame;
+            }
+            else
+            {
+                compacted.Add(clip.Clone());
+            }
+        }
+        return compacted;
+    }
+
+    public static List<MediaSpan> BuildMasterAudio(SyncReport report)
+    {
+        var clips = new List<MediaSpan>();
+        var pos = report.StartFrame;
+        foreach (var seg in report.MasterAudio.Segments.OrderBy(s => s.StartFrame))
+        {
+            if (seg.StartFrame > pos)
+                clips.Add(new MediaSpan { StartFrame = pos, EndFrame = seg.StartFrame });
+            clips.Add(new MediaSpan
+            {
+                StartFrame = seg.StartFrame,
+                EndFrame = seg.EndFrame,
+                Recording = seg.Recording,
+                SourceIndex = seg.SourceIndex,
+                StreamIndex = seg.StreamIndex,
+            });
+            pos = seg.EndFrame;
+        }
+        if (pos < report.EndFrame)
+            clips.Add(new MediaSpan { StartFrame = pos, EndFrame = report.EndFrame });
+        return CompactVideo(clips);
+    }
+
+    public static List<MediaSpan> PlanVideo(ProjectDocument project, DirectionSpec direction)
+    {
+        var report = RequireTimeline(project);
+        var order = new List<string>();
+        foreach (var id in direction.Preferred)
+            if (!order.Contains(id)) order.Add(id);
+        if (report.Master is not null && !order.Contains(report.Master))
+            order.Add(report.Master);
+        foreach (var rec in project.Recordings)
+            if (!order.Contains(rec.Id)) order.Add(rec.Id);
+
+        var rotation = direction.Restricted && direction.Preferred.Count > 0
+            ? direction.Preferred.Count
+            : order.Count;
+
+        var videoTracks = new List<(string Recording, int SourceIndex, int StreamIndex, int Start, int End)>();
+        foreach (var (recId, sources) in report.Recordings)
+        {
+            foreach (var src in sources)
+            {
+                if (SafeSync.Contains(src.Status) && src.Video is not null)
+                {
+                    videoTracks.Add((recId, src.SourceIndex, src.Video.StreamIndex, src.Video.StartFrame, src.Video.EndFrame));
+                }
+            }
+        }
+
+        var byOrder = order.Select((id, idx) => (id, idx)).ToDictionary(x => x.id, x => x.idx);
+        var preferredVideo = videoTracks.Where(t => byOrder.TryGetValue(t.Recording, out var idx) && idx < rotation).ToList();
+
+        var clips = new List<MediaSpan>();
+        var pos = report.StartFrame;
+        var endFrame = report.EndFrame;
+        var nextChoice = 0;
+
+        while (pos < endFrame)
+        {
+            var shotEnd = Math.Min(pos + Math.Max(1, direction.ShotFrames), endFrame);
+            var candidates = videoTracks.Where(t => t.Start <= pos && pos + 1 <= t.End).ToList();
+            if (candidates.Count > 0)
+            {
+                var ordered = order.Skip(nextChoice).Take(rotation - nextChoice)
+                    .Concat(order.Take(nextChoice))
+                    .Concat(order.Skip(rotation))
+                    .Select((id, idx) => (id, idx))
+                    .ToDictionary(x => x.id, x => x.idx);
+
+                var selected = candidates
+                    .OrderBy(c => ordered.GetValueOrDefault(c.Recording, int.MaxValue))
+                    .ThenByDescending(c => c.End)
+                    .ThenBy(c => c.SourceIndex)
+                    .First();
+
+                var end = Math.Min(shotEnd, selected.End);
+                if (byOrder.TryGetValue(selected.Recording, out var selIdx) && selIdx < rotation)
+                {
+                    nextChoice = (selIdx + 1) % rotation;
+                }
+                else
+                {
+                    var nextPreferred = preferredVideo
+                        .Where(t => pos < t.Start && t.Start < end)
+                        .Select(t => (int?)t.Start)
+                        .Min();
+                    if (nextPreferred.HasValue)
+                        end = nextPreferred.Value;
+                }
+                clips.Add(new MediaSpan
+                {
+                    StartFrame = pos,
+                    EndFrame = end,
+                    Recording = selected.Recording,
+                    SourceIndex = selected.SourceIndex,
+                    StreamIndex = selected.StreamIndex,
+                });
+                pos = end;
+            }
+            else
+            {
+                var nextStart = videoTracks
+                    .Where(t => t.Start > pos)
+                    .Select(t => (int?)t.Start)
+                    .Min() ?? endFrame;
+                var end = Math.Min(endFrame, nextStart);
+                clips.Add(new MediaSpan { StartFrame = pos, EndFrame = end });
+                pos = end;
+            }
+        }
+        return CompactVideo(clips);
+    }
+
+    public static List<MediaSpan> UncutVideo(ProjectDocument project)
+    {
+        var draft = RequireDraft(project);
+        if (draft.Cuts.Count == 0)
+            return CompactVideo(draft.Video);
+        var cutIntervals = draft.Cuts.Select(c => (c.StartFrame, c.EndFrame));
+        var fill = Inside(PlanVideo(project, draft.Direction), cutIntervals);
+        return CompactVideo(draft.Video.Concat(fill));
+    }
+
+    public static void ApplyCut(ProjectDocument project, int startFrame, int endFrame, string kind = "break")
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        CheckSpan(startFrame, endFrame, report);
+        ApplyCutInternal(draft, report, startFrame, endFrame, kind);
+        FinalizeDraft(project, draft, report);
+    }
+
+    public static void TrimEdge(ProjectDocument project, string edge, int frame, string kind = "break")
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        if (edge == "start")
+        {
+            if (frame < report.StartFrame || frame >= report.EndFrame)
+                throw new InvalidOperationException("Wähle einen gültigen neuen Anfang innerhalb des Konzerts.");
+            var old = LeadingCutEnd(draft, report);
+            if (frame > old)
+                ApplyCutInternal(draft, report, old, frame, kind);
+            else if (frame < old)
+                ApplyRestoreInternal(project, draft, report, frame, old);
+        }
+        else if (edge == "end")
+        {
+            if (frame <= report.StartFrame || frame > report.EndFrame)
+                throw new InvalidOperationException("Wähle ein gültiges neues Ende innerhalb des Konzerts.");
+            var old = TrailingCutStart(draft, report);
+            if (frame < old)
+                ApplyCutInternal(draft, report, frame, old, kind);
+            else if (frame > old)
+                ApplyRestoreInternal(project, draft, report, old, frame);
+        }
+        else
+        {
+            throw new InvalidOperationException("Wähle Anfang oder Ende zum Kürzen.");
+        }
+        FinalizeDraft(project, draft, report);
+    }
+
+    public static void RestoreCut(ProjectDocument project, int startFrame, int endFrame)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        CheckSpan(startFrame, endFrame, report);
+        ApplyRestoreInternal(project, draft, report, startFrame, endFrame);
+        FinalizeDraft(project, draft, report);
+    }
+
+    public static void LabelSection(ProjectDocument project, int startFrame, int endFrame, string kind)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        CheckSpan(startFrame, endFrame, report);
+        if (!SectionKinds.Contains(kind))
+            throw new InvalidOperationException("Wähle eine gültige Abschnittsmarkierung.");
+        draft.Sections = Relabel(draft.Sections, startFrame, endFrame, kind);
+        FinalizeDraft(project, draft, report);
+    }
+
+    public static void SetBrightness(ProjectDocument project, Dictionary<string, int> values)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        draft.Brightness = NormalizeBrightness(values, project);
+        FinalizeDraft(project, draft, report);
+    }
+
+    public static void ReplaceClipAtFrame(ProjectDocument project, int frame, string targetRecordingId)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        var clip = draft.Video.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame)
+            ?? throw new InvalidOperationException("An dieser Stelle gibt es keinen aktiven Clip.");
+        if (clip.Recording == targetRecordingId)
+            return;
+        if (!report.Recordings.TryGetValue(targetRecordingId, out var sources))
+            throw new InvalidOperationException("Unbekannte Aufnahme.");
+        var match = sources.FirstOrDefault(s =>
+            SafeSync.Contains(s.Status)
+            && s.Video is not null
+            && s.Video.StartFrame <= clip.StartFrame
+            && s.Video.EndFrame >= clip.EndFrame);
+        if (match is null)
+            throw new InvalidOperationException("Diese Aufnahme deckt die gesamte Einstellung nicht sicher synchronisiert ab.");
+
+        clip.Recording = targetRecordingId;
+        clip.SourceIndex = match.SourceIndex;
+        clip.StreamIndex = match.Video!.StreamIndex;
+        draft.Video = CompactVideo(draft.Video);
+        FinalizeDraft(project, draft, report);
+    }
+
+    public static (int MinFrame, int MaxFrame)? GetCutBoundaryLimits(ProjectDocument project, int leftClipIndex)
+    {
+        var report = project.Synchronization;
+        var draft = project.Draft;
+        if (report is null || draft is null) return null;
+        if (leftClipIndex < 0 || leftClipIndex + 1 >= draft.Video.Count) return null;
+
+        var left = draft.Video[leftClipIndex];
+        var right = draft.Video[leftClipIndex + 1];
+        if (left.EndFrame != right.StartFrame) return null; // Not contiguous (separated by a cut).
+
+        var minFrame = left.StartFrame + 1;
+        var maxFrame = right.EndFrame - 1;
+
+        if (left.Recording is not null && left.SourceIndex is not null
+            && report.Recordings.TryGetValue(left.Recording, out var leftSources)
+            && left.SourceIndex.Value < leftSources.Count
+            && leftSources[left.SourceIndex.Value].Video is { } leftTrack)
+        {
+            maxFrame = Math.Min(maxFrame, leftTrack.EndFrame);
+        }
+
+        if (right.Recording is not null && right.SourceIndex is not null
+            && report.Recordings.TryGetValue(right.Recording, out var rightSources)
+            && right.SourceIndex.Value < rightSources.Count
+            && rightSources[right.SourceIndex.Value].Video is { } rightTrack)
+        {
+            minFrame = Math.Max(minFrame, rightTrack.StartFrame);
+        }
+
+        return minFrame <= maxFrame ? (minFrame, maxFrame) : null;
+    }
+
+    public static void MoveCutBoundary(ProjectDocument project, int leftClipIndex, int newBoundaryFrame)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        var limits = GetCutBoundaryLimits(project, leftClipIndex)
+            ?? throw new InvalidOperationException("Diese Schnittkante kann nicht verschoben werden.");
+
+        if (newBoundaryFrame < limits.MinFrame || newBoundaryFrame > limits.MaxFrame)
+            throw new InvalidOperationException("Die gewählte Schnittposition liegt außerhalb der synchronisierten Kameraabdeckung.");
+
+        var left = draft.Video[leftClipIndex];
+        var right = draft.Video[leftClipIndex + 1];
+        if (left.EndFrame == newBoundaryFrame) return;
+
+        left.EndFrame = newBoundaryFrame;
+        right.StartFrame = newBoundaryFrame;
+        draft.Video = CompactVideo(draft.Video);
+        FinalizeDraft(project, draft, report);
+    }
+
+    public static void RestoreSnapshot(ProjectDocument project, DraftSnapshot snapshot)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        draft.Sections = snapshot.Sections.Select(s => s.Clone()).ToList();
+        draft.Cuts = snapshot.Cuts.Select(c => c.Clone()).ToList();
+        draft.Video = snapshot.Video.Select(v => v.Clone()).ToList();
+        FinalizeDraft(project, draft, report);
+    }
+
+    public static Dictionary<string, int> NormalizeBrightness(Dictionary<string, int> values, ProjectDocument project)
+    {
+        var known = project.Recordings.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+        var normalized = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (rec, level) in values.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            if (!known.Contains(rec))
+                throw new InvalidOperationException("Wähle eine vorhandene Aufnahme für die Helligkeit.");
+            if (level < BrightnessMin || level > BrightnessMax)
+                throw new InvalidOperationException($"Die Helligkeit muss zwischen {BrightnessMin} und {BrightnessMax} Prozent liegen.");
+            if (level != 0)
+                normalized[rec] = level;
+        }
+        return normalized;
+    }
+
+    public static void ValidateTimeline(DraftDocument draft, SyncReport report)
+    {
+        var pos = report.StartFrame;
+        foreach (var sec in draft.Sections)
+        {
+            CheckSpan(sec.StartFrame, sec.EndFrame, report);
+            if (sec.StartFrame != pos || !SectionKinds.Contains(sec.Kind))
+                throw new InvalidOperationException("Die Abschnittsmarkierungen müssen das Konzert lückenlos erfassen.");
+            pos = sec.EndFrame;
+        }
+        if (pos != report.EndFrame)
+            throw new InvalidOperationException("Die Abschnittsmarkierungen müssen die volle Konzertdauer erfassen.");
+
+        var cutPos = report.StartFrame;
+        foreach (var cut in draft.Cuts)
+        {
+            CheckSpan(cut.StartFrame, cut.EndFrame, report);
+            var trimmable = draft.Sections
+                .Where(s => TrimmableKinds.Contains(s.Kind))
+                .Sum(s => Math.Max(0, Math.Min(cut.EndFrame, s.EndFrame) - Math.Max(cut.StartFrame, s.StartFrame)));
+            if (cut.StartFrame < cutPos || trimmable != cut.EndFrame - cut.StartFrame)
+                throw new InvalidOperationException("Nur als Ansage, Applaus oder Pause markierte Zeit darf gekürzt werden.");
+            cutPos = cut.EndFrame;
+        }
+        var keep = KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame);
+        if (keep.Count == 0)
+            throw new InvalidOperationException("Der Schnittentwurf muss mindestens einen Frame enthalten.");
+    }
+
+    public static string ComputeDraftDigest(DraftDocument draft)
+    {
+        var canonical = new SortedDictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["audio"] = draft.Audio,
+            ["brightness"] = new SortedDictionary<string, int>(draft.Brightness, StringComparer.Ordinal),
+            ["cuts"] = draft.Cuts,
+            ["direction"] = draft.Direction,
+            ["sections"] = draft.Sections,
+            ["sync_digest"] = draft.SyncDigest,
+            ["video"] = draft.Video,
+            ["warnings"] = draft.Warnings,
+        };
+        var raw = JsonSerializer.Serialize(canonical);
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private static void ApplyCutInternal(DraftDocument draft, SyncReport report, int first, int last, string kind)
+    {
+        if (!TrimmableKinds.Contains(kind))
+            throw new InvalidOperationException("Wähle Ansage, Applaus oder Pause als Grund für die Kürzung.");
+        if (draft.Sections.Any(s => s.Kind == "music" && s.StartFrame < last && first < s.EndFrame))
+            throw new InvalidOperationException("Als Musik markierte Abschnitte sind geschützt. Ändere zuerst die Abschnittsmarkierung.");
+
+        var updated = new List<SectionSpan>();
+        foreach (var sec in draft.Sections)
+        {
+            if (sec.EndFrame <= first || last <= sec.StartFrame || sec.Kind != "protected")
+            {
+                AppendSection(updated, sec.Clone());
+                continue;
+            }
+            var parts = new[]
+            {
+                (sec.StartFrame, Math.Min(first, sec.EndFrame), "protected"),
+                (Math.Max(sec.StartFrame, first), Math.Min(sec.EndFrame, last), kind),
+                (Math.Max(sec.StartFrame, last), sec.EndFrame, "protected"),
+            };
+            foreach (var (l, r, lbl) in parts)
+                if (l < r) AppendSection(updated, new SectionSpan { StartFrame = l, EndFrame = r, Kind = lbl });
+        }
+        draft.Sections = updated;
+        draft.Cuts = MergeSpans(draft.Cuts.Append(new FrameSpan { StartFrame = first, EndFrame = last }));
+        draft.Video = Inside(draft.Video, KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame));
+    }
+
+    private static void ApplyRestoreInternal(ProjectDocument project, DraftDocument draft, SyncReport report, int first, int last)
+    {
+        var remaining = new List<FrameSpan>();
+        var restored = new List<(int, int)>();
+        foreach (var cut in draft.Cuts)
+        {
+            if (cut.EndFrame <= first || last <= cut.StartFrame)
+            {
+                remaining.Add(cut.Clone());
+                continue;
+            }
+            if (cut.StartFrame < first)
+                remaining.Add(new FrameSpan { StartFrame = cut.StartFrame, EndFrame = first });
+            restored.Add((Math.Max(cut.StartFrame, first), Math.Min(cut.EndFrame, last)));
+            if (cut.EndFrame > last)
+                remaining.Add(new FrameSpan { StartFrame = last, EndFrame = cut.EndFrame });
+        }
+        if (restored.Count == 0)
+            throw new InvalidOperationException("Wähle eine vorhandene Kürzung zum Wiederherstellen.");
+
+        draft.Cuts = remaining;
+        var additions = Inside(PlanVideo(project, draft.Direction), restored);
+        draft.Video = CompactVideo(draft.Video.Concat(additions));
+    }
+
+    private static List<SectionSpan> Relabel(List<SectionSpan> sections, int start, int end, string kind)
+    {
+        var updated = new List<SectionSpan>();
+        foreach (var sec in sections)
+        {
+            if (sec.EndFrame <= start || end <= sec.StartFrame)
+            {
+                AppendSection(updated, sec.Clone());
+                continue;
+            }
+            var parts = new[]
+            {
+                (sec.StartFrame, Math.Min(start, sec.EndFrame), sec.Kind),
+                (Math.Max(sec.StartFrame, start), Math.Min(sec.EndFrame, end), kind),
+                (Math.Max(sec.StartFrame, end), sec.EndFrame, sec.Kind),
+            };
+            foreach (var (l, r, lbl) in parts)
+                if (l < r) AppendSection(updated, new SectionSpan { StartFrame = l, EndFrame = r, Kind = lbl });
+        }
+        return updated;
+    }
+
+    private static void AppendSection(List<SectionSpan> list, SectionSpan entry)
+    {
+        if (list.Count > 0 && list[^1].EndFrame == entry.StartFrame && list[^1].Kind == entry.Kind)
+            list[^1].EndFrame = entry.EndFrame;
+        else
+            list.Add(entry);
+    }
+
+    private static void FinalizeDraft(ProjectDocument project, DraftDocument draft, SyncReport report)
+    {
+        ValidateTimeline(draft, report);
+        draft.Brightness = NormalizeBrightness(draft.Brightness, project);
+        var keep = KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame);
+        draft.Audio = Inside(BuildMasterAudio(report), keep);
+        draft.Warnings = BuildWarnings(draft);
+        draft.Preview = null;
+        draft.Digest = ComputeDraftDigest(draft);
+        project.ExportApproval = null;
+    }
+
+    private static List<WarningSpan> BuildWarnings(DraftDocument draft)
+    {
+        var warnings = new List<WarningSpan>();
+        foreach (var clip in draft.Video)
+            if (clip.Recording is null)
+                warnings.Add(new WarningSpan { Kind = "video", StartFrame = clip.StartFrame, EndFrame = clip.EndFrame });
+        foreach (var clip in draft.Audio)
+            if (clip.Recording is null)
+                warnings.Add(new WarningSpan { Kind = "audio", StartFrame = clip.StartFrame, EndFrame = clip.EndFrame });
+        return warnings;
+    }
+
+    private static SyncReport RequireTimeline(ProjectDocument project) =>
+        project.Synchronization ?? throw new InvalidOperationException("Das Projekt ist noch nicht synchronisiert.");
+
+    private static DraftDocument RequireDraft(ProjectDocument project) =>
+        project.Draft ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf.");
+
+    private static void CheckSpan(int first, int last, SyncReport report)
+    {
+        if (first < report.StartFrame || first >= last || last > report.EndFrame)
+            throw new InvalidOperationException("Wähle einen gültigen Zeitbereich innerhalb des Konzerts.");
+    }
+}

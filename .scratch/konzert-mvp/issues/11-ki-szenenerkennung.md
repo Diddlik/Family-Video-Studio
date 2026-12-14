@@ -1,0 +1,27 @@
+# 11 · KI-Szenenerkennung als Grundlage für den automatischen Schnitt
+
+Status: ready-for-agent
+Blocked by: Keine
+Priorität: hoch
+
+- [Spezifikation](../spec.md)
+- [ADR 0002](../../../docs/adr/0002-windows-desktop-avalonia-libmpv.md)
+
+Der automatische Schnitt soll auf erkannten Szenen aufbauen: Musik, Ansage, Applaus und Pause, dazu Bildwechsel und die beste Kamera je Szene. Nur so schneidet die Regie an sauberen Stellen und lässt die Musik vollständig.
+
+## Ist-Stand (Review 2026-12-14)
+
+- `SceneDetector.DetectScenes` erkennt Szenengrenzen aus Dateigrenzen, Tonzuständen (Sprache, Musik, Applaus, Stille) und Bildwechseln. `AiSceneCatalogBuilder` ergänzt per Ollama die Kamerarollen und pro Szene `best_camera`, `avoid_cameras` und `highlight`. Der Katalog wird als `*.ai-catalog.json` gecacht.
+- **Die erkannten Tonarten fließen nicht in `draft.Sections` ein.** Der Musikschutz greift in `AiDirectorEngine` nur für manuell als `music` markierte Abschnitte (`AiDirectorEngine.cs:293`). Bei Kürzungs-Presets oder einer Zielzeit kann die KI deshalb ungeschützte Musik entfernen.
+- Die Szenen sind auf der Zeitleiste nicht sichtbar. Der Benutzer kann sie weder prüfen noch korrigieren.
+- `MediaSignalAnalysis` liegt nur im Speicher (`_cachedAnalysis`) und wird nach jedem Neustart neu berechnet.
+- Kandidatensegmente richten sich nach dem Tempo des Presets. Sie liegen nicht zwingend auf erkannten Szenen- oder Tongrenzen.
+
+## Abnahme
+
+- [ ] Nach der Analyse schlägt die App eine Abschnittsmarkierung vor (Musik, Ansage, Applaus, Pause). Der Benutzer übernimmt sie per Klick. Übernommene Musik ist danach wie jede manuelle Markierung geschützt.
+- [ ] Szenen und Abschnittsvorschläge erscheinen als eigene Spur auf der Zeitleiste, mit Grund der Grenze und vorgeschlagener Kamera als Tooltip. Der Benutzer kann eine Grenze verschieben, eine Szene umetikettieren und einen Vorschlag verwerfen.
+- [ ] Automatische Kameraschnitte und Kürzungen liegen auf Szenen- oder Tongrenzen. Ausnahme: lange Szenen, die das Tempo des Presets zusätzlich unterteilt. Kürzungen schneiden nie in erkannte oder markierte Musik.
+- [ ] Die Signalanalyse wird pro Synchronisationsstand gecacht (wie der Katalog) und nach einem Neustart wiederverwendet.
+- [ ] Ohne Ollama läuft die Szenenerkennung allein aus Ton und Bild. Die KI ergänzt nur Kamerawahl und Bewertung.
+- [ ] Tests mit einem synthetischen Konzert (Ton für Musik, Applaus und Sprache, bekannte Bildwechsel) prüfen die erkannten Grenzen innerhalb einer Toleranz von ±0,5 s, den automatischen Musikschutz bei einem Kürzungs-Preset und die Wiederverwendung des Caches.

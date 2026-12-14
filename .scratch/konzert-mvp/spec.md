@@ -1,0 +1,32 @@
+# Konzert-MVP
+
+Die maßgebliche Spezifikation steht in [SPEC.md](../../SPEC.md). Die Bedienoberfläche ist seit [ADR 0002](../../docs/adr/0002-windows-desktop-avalonia-libmpv.md) die native Windows-Desktop-App unter `desktop/`. Das Python-CLI-/Browser-Studio ist ein Vorläufer und wird mit [Ticket 18](issues/18-python-entfernen.md) entfernt.
+
+## Abgeschlossen im Python-Vorläufer
+
+Diese Tickets wurden im Python-CLI-/Browser-Studio umgesetzt. Die fachlichen Regeln gelten weiter. Lücken der Desktop-App gegenüber diesen Tickets stehen in den offenen Tickets 15–17.
+
+- [01 · CLI-Prototyp mit synthetischen Aufnahmen](issues/01-cli-prototyp.md)
+- [02 · CLI-Abnahme am realen Konzert](issues/02-reale-abnahme.md)
+- [03 · Lokales Konzertprojekt im Browser](issues/03-lokales-projekt.md)
+- [04 · Synchronisation und Master-Ton prüfen](issues/04-synchronisation-master-ton.md)
+- [05 · Schnittentwurf erzeugen und bearbeiten](issues/05-schnittentwurf.md)
+- [06 · Geprüfte Schnittfassung offline exportieren](issues/06-export.md)
+- [07 · Aufnahmen auf einer visuellen Zeitleiste schneiden](issues/07-visueller-schnitt.md)
+- [08 · Helligkeit zwischen Aufnahmen angleichen](issues/08-helligkeitsausgleich.md)
+- [09 · Browser-Studio und Windows-Desktop vergleichen](issues/09-technologieentscheidung.md) (abgelöst durch ADR 0002)
+
+## Desktop-App
+
+- [10 · Windows-Desktop-App mit Avalonia UI und `libmpv`](issues/10-windows-desktop-avalonia.md)
+
+## Offen, nach Priorität
+
+- [11 · KI-Szenenerkennung als Grundlage für den automatischen Schnitt](issues/11-ki-szenenerkennung.md)
+- [12 · Kameraperspektive auf der Zeitleiste schnell tauschen](issues/12-kamerawechsel-zeitleiste.md)
+- [13 · Zeitleiste: Bedienung und Leistung](issues/13-zeitleiste-ui-ux.md)
+- [14 · Regie-Prompts als Vorlage speichern und Verlauf](issues/14-prompt-vorlagen-verlauf.md)
+- [15 · Exportfreigabe in der Desktop-App](issues/15-exportfreigabe-desktop.md)
+- [16 · Vollständiger Konzertprofil-Validator in C#](issues/16-validator-desktop.md)
+- [17 · Manuelle Synchronpunkte und Ersatzton in der Desktop-App](issues/17-synchronisation-desktop.md)
+- [18 · Python-Vorläufer entfernen](issues/18-python-entfernen.md)

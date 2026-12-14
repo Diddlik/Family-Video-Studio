@@ -1,0 +1,216 @@
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace FamilyVideoStudio.Core;
+
+public sealed record OllamaPullProgress(
+    string Status,
+    double Percent,
+    long CompletedBytes,
+    long TotalBytes,
+    double BytesPerSecond = 0)
+{
+    public string FormatText()
+    {
+        if (TotalBytes > 0)
+        {
+            var doneGb = CompletedBytes / (1024.0 * 1024.0 * 1024.0);
+            var totalGb = TotalBytes / (1024.0 * 1024.0 * 1024.0);
+            var pct = Math.Clamp((int)Math.Round(Percent), 0, 100);
+            var speed = BytesPerSecond >= 1024 * 1024
+                ? $" · {BytesPerSecond / (1024.0 * 1024.0):0.0} MB/s"
+                : (BytesPerSecond >= 1024 ? $" · {BytesPerSecond / 1024.0:0} KB/s" : "");
+            return $"{Status} · {pct} % ({doneGb:0.00} / {totalGb:0.00} GB{speed})";
+        }
+        return Status;
+    }
+}
+
+public interface IOllamaClient
+{
+    Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken ct = default);
+
+    Task<string> ChatJsonAsync(
+        string model,
+        string systemPrompt,
+        string userPrompt,
+        IReadOnlyList<byte[]>? jpegImages = null,
+        CancellationToken ct = default);
+
+    Task PullModelAsync(
+        string model,
+        IProgress<OllamaPullProgress>? progress = null,
+        CancellationToken ct = default);
+}
+
+public sealed class OllamaClient : IOllamaClient
+{
+    private static readonly string[] VisionHints = ["vl", "vision", "llava", "gemma3", "minicpm", "moondream", "pixtral", "bakllava"];
+
+    private readonly HttpClient _http;
+    public string BaseUrl { get; }
+
+    public OllamaClient(string baseUrl = "http://127.0.0.1:11434", HttpMessageHandler? handler = null)
+    {
+        BaseUrl = baseUrl.TrimEnd('/');
+        _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        _http.Timeout = Timeout.InfiniteTimeSpan;
+    }
+
+    public static bool IsLikelyVisionModel(string modelName) =>
+        VisionHints.Any(h => modelName.Contains(h, StringComparison.OrdinalIgnoreCase));
+
+    public async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken ct = default)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(4));
+
+        var response = await _http.GetAsync($"{BaseUrl}/api/tags", cts.Token);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cts.Token);
+
+        var models = new List<string>();
+        if (doc.RootElement.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in arr.EnumerateArray())
+            {
+                if (item.TryGetProperty("name", out var nameEl) && nameEl.GetString() is { Length: > 0 } name)
+                    models.Add(name);
+            }
+        }
+
+        // Prefer vision-capable models at the top of the list.
+        return models
+            .OrderByDescending(IsLikelyVisionModel)
+            .ThenBy(m => m, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public async Task<string> ChatJsonAsync(
+        string model,
+        string systemPrompt,
+        string userPrompt,
+        IReadOnlyList<byte[]>? jpegImages = null,
+        CancellationToken ct = default)
+    {
+        var messages = new List<object>
+        {
+            new { role = "system", content = systemPrompt },
+        };
+        if (jpegImages is { Count: > 0 })
+        {
+            messages.Add(new
+            {
+                role = "user",
+                content = userPrompt,
+                images = jpegImages.Select(Convert.ToBase64String).ToArray(),
+            });
+        }
+        else
+        {
+            messages.Add(new { role = "user", content = userPrompt });
+        }
+
+        var payload = new
+        {
+            model,
+            stream = false,
+            format = "json",
+            messages,
+            options = new { temperature = 0.2, num_ctx = 8192 },
+        };
+
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var response = await _http.PostAsync($"{BaseUrl}/api/chat", content, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var errBody = await response.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException($"Ollama-Fehler ({(int)response.StatusCode}): {errBody}");
+        }
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        if (doc.RootElement.TryGetProperty("message", out var msg)
+            && msg.TryGetProperty("content", out var textEl)
+            && textEl.GetString() is { } json)
+        {
+            return json.Trim();
+        }
+        throw new InvalidOperationException("Ollama lieferte keine gültige Antwort.");
+    }
+
+    public async Task PullModelAsync(
+        string model,
+        IProgress<OllamaPullProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(model))
+            throw new ArgumentException("Ein Modellname ist erforderlich.", nameof(model));
+
+        var payload = JsonSerializer.Serialize(new { name = model.Trim(), stream = true });
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl}/api/pull")
+        {
+            Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+        };
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var err = await response.Content.ReadAsStringAsync(ct);
+            throw new InvalidOperationException($"Modell-Download fehlgeschlagen ({(int)response.StatusCode}): {err}");
+        }
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        long lastReportMs = -500;
+        long speedSampleBytes = 0;
+        long speedSampleMs = 0;
+        double currentBps = 0;
+        string? lastDigest = null;
+        string? lastStatus = null;
+
+        while (!reader.EndOfStream)
+        {
+            ct.ThrowIfCancellationRequested();
+            var line = await reader.ReadLineAsync(ct);
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            using var doc = JsonDocument.Parse(line);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("error", out var errEl) && errEl.GetString() is { Length: > 0 } errMsg)
+                throw new InvalidOperationException($"Ollama-Fehler: {errMsg}");
+
+            var status = root.TryGetProperty("status", out var sEl) ? (sEl.GetString() ?? "Lade …") : "Lade …";
+            var digest = root.TryGetProperty("digest", out var dEl) ? dEl.GetString() : null;
+            long completed = root.TryGetProperty("completed", out var cEl) && cEl.ValueKind == JsonValueKind.Number ? cEl.GetInt64() : 0;
+            long total = root.TryGetProperty("total", out var tEl) && tEl.ValueKind == JsonValueKind.Number ? tEl.GetInt64() : 0;
+            var pct = total > 0 ? completed / (double)total * 100.0 : (status == "success" ? 100.0 : 0.0);
+
+            var nowMs = sw.ElapsedMilliseconds;
+            if (digest != lastDigest)
+            {
+                lastDigest = digest;
+                speedSampleBytes = completed;
+                speedSampleMs = nowMs;
+                currentBps = 0;
+            }
+            else if (nowMs - speedSampleMs >= 400 && completed >= speedSampleBytes)
+            {
+                currentBps = (completed - speedSampleBytes) / ((nowMs - speedSampleMs) / 1000.0);
+                speedSampleBytes = completed;
+                speedSampleMs = nowMs;
+            }
+
+            var statusChanged = status != lastStatus;
+            var isTerminal = status == "success" || (total > 0 && completed >= total);
+            if (statusChanged || isTerminal || nowMs - lastReportMs >= 100)
+            {
+                lastStatus = status;
+                lastReportMs = nowMs;
+                progress?.Report(new OllamaPullProgress(status, pct, completed, total, currentBps));
+            }
+        }
+    }
+}

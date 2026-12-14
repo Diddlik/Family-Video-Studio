@@ -1,0 +1,233 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:FamilyVideoStudio.Desktop.Controls"
+        x:Class="FamilyVideoStudio.Desktop.MainWindow"
+        Title="Family Video Studio"
+        Width="1420" Height="880"
+        MinWidth="1060" MinHeight="680">
+  <DockPanel LastChildFill="True">
+    <!-- Top Studio Header -->
+    <Border DockPanel.Dock="Top" Background="#141920" BorderBrush="#242C37" BorderThickness="0,0,0,1" Padding="16,10">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <Border Background="#237466" CornerRadius="6" Padding="8,4">
+            <TextBlock Text="FVS" FontWeight="Bold" FontSize="13" Foreground="White" />
+          </Border>
+          <StackPanel>
+            <TextBlock Text="Family Video Studio" FontWeight="SemiBold" FontSize="15" />
+            <TextBlock x:Name="SubtitleText" Text="Smart-Schnitt &amp; GPU-Direktwiedergabe (libmpv)" FontSize="11.5" Foreground="#8B949E" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+          <Border Background="#1B222C" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="6" Padding="12,5">
+            <TextBlock x:Name="ProjectTitleBadge" Text="Kein Projekt geöffnet" FontWeight="SemiBold" FontSize="13" />
+          </Border>
+          <Border Background="#1B222C" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="6" Padding="10,5">
+            <TextBlock x:Name="DurationBadge" Text="Filmdauer —" FontSize="12.5" Foreground="#9EE0D2" />
+          </Border>
+        </StackPanel>
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="NewProjectBtn" Content="+ Neues Projekt" Classes="accent" Click="OnNewProjectClick" />
+          <Button x:Name="PickFolderBtn" Content="Ordner …" Click="OnPickFolderClick" />
+          <Button x:Name="RefreshBtn" Content="Aktualisieren" Click="OnRefreshProjectsClick" />
+          <Button x:Name="ExportBtn" Content="Finalexport (1080p MP4)" IsEnabled="False" Click="OnExportClick" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Bottom Status Bar -->
+    <Border DockPanel.Dock="Bottom" Background="#12161C" BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="14,6">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="StatusText" Text="Wähle links ein lokales Konzertprojekt aus." FontSize="12" Foreground="#9AA6B2" VerticalAlignment="Center" />
+        <TextBlock Text="Leertaste: Play/Pause · Clip-Kante ziehen: Übergang anpassen · Doppelklick Spur: Kamera wechseln · Strg+Mausrad: Zoom · Strg+Z: Rückgängig"
+                   Grid.Column="1" FontSize="11.5" Foreground="#6E7A88" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <!-- Bottom Premiere Timeline Dock -->
+    <Border DockPanel.Dock="Bottom" Background="#141920" BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="14,10">
+      <StackPanel Spacing="8">
+        <!-- Cut & Timeline Toolbar -->
+        <Grid ColumnDefinitions="*,Auto">
+          <WrapPanel Orientation="Horizontal" ItemHeight="32" VerticalAlignment="Center">
+            <Button x:Name="TrimStartHereBtn" Content="Anfang hier" Margin="0,0,6,0" IsEnabled="False" Click="OnTrimStartHereClick" />
+            <Button x:Name="TrimEndHereBtn" Content="Ende hier" Margin="0,0,12,0" IsEnabled="False" Click="OnTrimEndHereClick" />
+            <Button x:Name="SetInBtn" Content="In [" Margin="0,0,4,0" IsEnabled="False" Click="OnSetInClick" />
+            <Button x:Name="SetOutBtn" Content="Out ]" Margin="0,0,6,0" IsEnabled="False" Click="OnSetOutClick" />
+            <Button x:Name="CutSelectionBtn" Content="✂ Bereich entfernen" Classes="danger" Margin="0,0,6,0" IsEnabled="False" Click="OnCutSelectionClick" />
+            <Button x:Name="ClearSelectionBtn" Content="Auswahl ×" Margin="0,0,10,0" IsEnabled="False" Click="OnClearSelectionClick" />
+            <Button x:Name="ProtectMusicBtn" Content="Als Musik schützen" Margin="0,0,10,0" IsEnabled="False" Click="OnProtectMusicClick" />
+            <Button x:Name="UndoBtn" Content="↩ Rückgängig" Margin="0,0,10,0" IsEnabled="False" Click="OnUndoClick" />
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0,0,0">
+              <TextBlock Text="Grund:" Foreground="#8B949E" VerticalAlignment="Center" FontSize="12" />
+              <ComboBox x:Name="CutKindBox" SelectedIndex="0" Width="110">
+                <ComboBoxItem Content="Pause" Tag="break" />
+                <ComboBoxItem Content="Ansage" Tag="announcement" />
+                <ComboBoxItem Content="Applaus" Tag="applause" />
+              </ComboBox>
+            </StackPanel>
+          </WrapPanel>
+
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="Zoom:" Foreground="#8B949E" VerticalAlignment="Center" FontSize="12" Margin="0,0,4,0" />
+            <Button x:Name="Zoom1Btn" Content="1×" Classes="active-toggle" Padding="8,4" Click="OnZoomClick" Tag="1" />
+            <Button x:Name="Zoom2Btn" Content="2×" Padding="8,4" Click="OnZoomClick" Tag="2" />
+            <Button x:Name="Zoom4Btn" Content="4×" Padding="8,4" Click="OnZoomClick" Tag="4" />
+            <Button x:Name="Zoom8Btn" Content="8×" Padding="8,4" Click="OnZoomClick" Tag="8" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Scrollable 60-fps Skia Multi-Track Timeline -->
+        <Border Background="#0E1217" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="6" MaxHeight="270">
+          <ScrollViewer x:Name="TimelineScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <controls:TimelineControl x:Name="Timeline" />
+          </ScrollViewer>
+        </Border>
+      </StackPanel>
+    </Border>
+
+    <!-- Main Split: Left Sidebar + Center GPU Monitor -->
+    <Grid ColumnDefinitions="340,*">
+      <!-- Left Sidebar: Projects + Smart-Cut & KI-Regie + Live Brightness -->
+      <Border Grid.Column="0" Background="#131820" BorderBrush="#242C37" BorderThickness="0,0,1,0" Padding="12">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="10">
+            <TextBlock Text="LOKALE PROJEKTE" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" Margin="2,0,0,0" />
+            <Border MaxHeight="140">
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ProjectListPanel" Spacing="5" />
+              </ScrollViewer>
+            </Border>
+
+            <!-- Smart-Cut & KI-Regie -->
+            <Border BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+              <TextBlock Text="SMART-SCHNITT &amp; KI-REGIE (LOKAL)" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" />
+            </Border>
+            <Border Background="#19202A" BorderBrush="#27313F" BorderThickness="1" CornerRadius="6" Padding="10">
+              <StackPanel Spacing="8">
+                <ComboBox x:Name="PresetBox" HorizontalAlignment="Stretch" SelectionChanged="OnPresetSelectionChanged" />
+                <TextBlock x:Name="PresetDescriptionText" FontSize="11.5" Foreground="#9AA6B2" TextWrapping="Wrap" />
+                <Grid x:Name="TargetDurationRow" ColumnDefinitions="*,Auto" IsVisible="False">
+                  <TextBlock Text="Zielzeit (Min., leer = Auto):" FontSize="11.5" Foreground="#B8C4D0" VerticalAlignment="Center" />
+                  <TextBox x:Name="TargetMinutesBox" Grid.Column="1" Width="76" Watermark="z. B. 15" Padding="6,4" FontSize="12" />
+                </Grid>
+
+                <!-- Free German Director Prompt -->
+                <StackPanel Spacing="4">
+                  <TextBlock Text="Regie-Prompt (optional, nutzt lokales Ollama):" FontSize="11.5" Foreground="#B8C4D0" />
+                  <TextBox x:Name="DirectorPromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="64" FontSize="12"
+                           Watermark="z. B. Bei Gedichten/Ansagen von vorne zeigen, beim Klavier mehr von der Seite als vom Rücken …" />
+                </StackPanel>
+
+                <!-- Local Ollama Model Selector & Setup -->
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                  <ComboBox x:Name="OllamaModelBox" HorizontalAlignment="Stretch" PlaceholderText="Kein Ollama-Modell …" />
+                  <Button x:Name="RefreshOllamaBtn" Grid.Column="1" Content="↻" Padding="8,5" Margin="5,0,0,0"
+                          ToolTip.Tip="Lokale Ollama-Modelle (127.0.0.1:11434) neu laden" Click="OnRefreshOllamaClick" />
+                  <Button x:Name="AiSetupBtn" Grid.Column="2" Content="⚙ KI-Setup" Padding="8,5" Margin="5,0,0,0"
+                          ToolTip.Tip="Ollama installieren, starten und Vision-Modelle herunterladen" Click="OnAiSetupClick" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock x:Name="AiCatalogStatusText" Text="Ollama wird geprüft …" FontSize="11" Foreground="#8B949E" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <Button x:Name="RebuildCatalogBtn" Grid.Column="1" Content="👁 Szenen" Padding="7,3" FontSize="11"
+                          ToolTip.Tip="Vision-Szenenkatalog für dieses Projekt neu erstellen" IsEnabled="False" Click="OnRebuildCatalogClick" />
+                </Grid>
+
+                <Button x:Name="ApplySmartCutBtn" Content="✨ Smart- / KI-Schnitt anwenden" Classes="accent" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" IsEnabled="False" Click="OnApplySmartCutClick" />
+
+                <StackPanel x:Name="AnalysisProgressPanel" IsVisible="False" Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="AnalysisProgressText" FontSize="11.5" Foreground="#9EE0D2" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button x:Name="CancelAnalysisBtn" Grid.Column="1" Content="Stop" Padding="6,2" FontSize="11" Margin="6,0,0,0" Click="OnCancelAnalysisClick" />
+                  </Grid>
+                  <ProgressBar x:Name="AnalysisProgressBar" Minimum="0" Maximum="100" Height="6" Foreground="#2EA08A" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- Brightness per Recording -->
+            <Border BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="HELLIGKEIT PRO AUFNAHME" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" VerticalAlignment="Center" />
+                <Button x:Name="ResetAllBrightnessBtn" Grid.Column="1" Content="Alle 0 %" Padding="7,3" FontSize="11" IsEnabled="False" Click="OnResetAllBrightnessClick" />
+              </Grid>
+            </Border>
+            <StackPanel x:Name="BrightnessPanel" Spacing="8" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- Center Stage: GPU Video Viewport + Transport -->
+      <Grid Grid.Column="1" RowDefinitions="*,Auto" Margin="16">
+        <Border Grid.Row="0" Background="#07090C" BorderBrush="#262F3B" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+          <Grid>
+            <controls:MpvVideoHost x:Name="VideoHost" />
+
+            <!-- True On-the-Fly Dual-libmpv GPU Split Preview while rolling a cut seam -->
+            <Grid x:Name="DualPreviewGrid" IsVisible="False" RowDefinitions="Auto,*" Background="#090C10">
+              <Grid Grid.Row="0" ColumnDefinitions="*,2,*" Background="#131820">
+                <Border Grid.Column="0" Padding="10,6" BorderBrush="#262F3B" BorderThickness="0,0,0,1">
+                  <TextBlock x:Name="LeftPreviewBadge" Text="DAVOR" FontSize="12" FontWeight="SemiBold" Foreground="#9EE0D2" />
+                </Border>
+                <Border Grid.Column="1" Background="#5CE6F5" />
+                <Border Grid.Column="2" Padding="10,6" BorderBrush="#262F3B" BorderThickness="0,0,0,1">
+                  <TextBlock x:Name="RightPreviewBadge" Text="DANACH" FontSize="12" FontWeight="SemiBold" Foreground="#C8F5FF" />
+                </Border>
+              </Grid>
+              <Grid Grid.Row="1" ColumnDefinitions="*,2,*">
+                <controls:MpvVideoHost x:Name="LeftPreviewHost" Grid.Column="0" />
+                <Border Grid.Column="1" Background="#5CE6F5" />
+                <controls:MpvVideoHost x:Name="RightPreviewHost" Grid.Column="2" />
+              </Grid>
+            </Grid>
+
+            <!-- Top-left Live HUD -->
+            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12"
+                    Background="#CC0E1116" BorderBrush="#334050" BorderThickness="1" CornerRadius="6" Padding="10,5"
+                    IsHitTestVisible="False">
+              <TextBlock x:Name="MonitorHudText" Text="Bereit" FontSize="12.5" Foreground="#E6EDF3" />
+            </Border>
+
+            <!-- Missing libmpv info banner (hidden when libmpv is active) -->
+            <Border x:Name="MpvMissingBanner" IsVisible="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"
+                    Background="#EE161C24" BorderBrush="#B94138" BorderThickness="1" CornerRadius="8" Padding="20">
+              <StackPanel Spacing="8">
+                <TextBlock Text="libmpv-2.dll noch nicht gefunden" FontSize="16" FontWeight="SemiBold" Foreground="#FFBCB6" />
+                <TextBlock x:Name="MpvMissingText" TextWrapping="Wrap" Foreground="#C9D1D9" FontSize="13" />
+              </StackPanel>
+            </Border>
+          </Grid>
+        </Border>
+
+        <!-- Transport Bar -->
+        <Border Grid.Row="1" Background="#141920" BorderBrush="#242C37" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,12,0,0">
+          <Grid ColumnDefinitions="*,Auto">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Button x:Name="PlayPauseBtn" Content="▶ Abspielen" Classes="accent" Margin="0,0,8,0" IsEnabled="False" Click="OnPlayPauseClick" />
+              <Button x:Name="JumpStartBtn" Content="⏮" Margin="0,0,4,0" IsEnabled="False" Click="OnJumpStartClick" />
+              <Button x:Name="Back5Btn" Content="−5 s" Margin="0,0,4,0" IsEnabled="False" Click="OnStepClick" Tag="-5" />
+              <Button x:Name="Back1Btn" Content="−1 s" Margin="0,0,4,0" IsEnabled="False" Click="OnStepClick" Tag="-1" />
+              <Button x:Name="BackFrameBtn" Content="−1 Fr" Margin="0,0,4,0" IsEnabled="False" Click="OnFrameStepClick" Tag="-1" />
+              <Button x:Name="FwdFrameBtn" Content="+1 Fr" Margin="0,0,4,0" IsEnabled="False" Click="OnFrameStepClick" Tag="1" />
+              <Button x:Name="Fwd1Btn" Content="+1 s" Margin="0,0,4,0" IsEnabled="False" Click="OnStepClick" Tag="1" />
+              <Button x:Name="Fwd5Btn" Content="+5 s" Margin="0,0,10,0" IsEnabled="False" Click="OnStepClick" Tag="5" />
+              <Button x:Name="CheckCutBtn" Content="✂ Schnitt prüfen" Margin="0,0,8,0" IsEnabled="False" Click="OnCheckCutClick" />
+            </WrapPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button x:Name="ModeCutBtn" Content="Gekürzt" Classes="active-toggle" Padding="9,5" Click="OnModeCutClick" />
+              <Button x:Name="ModeUncutBtn" Content="Original" Padding="9,5" Click="OnModeUncutClick" />
+              <Border Width="1" Background="#2B3440" Margin="4,2" />
+              <Button x:Name="BrightAfterBtn" Content="Helligkeit: Nachher" Classes="active-toggle" Padding="9,5" Click="OnBrightAfterClick" />
+              <Button x:Name="BrightBeforeBtn" Content="Vorher" Padding="9,5" Click="OnBrightBeforeClick" />
+            </StackPanel>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</Window>

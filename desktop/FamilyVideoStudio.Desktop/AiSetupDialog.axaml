@@ -1,0 +1,67 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FamilyVideoStudio.Desktop.AiSetupDialog"
+        Title="KI-Einrichtung · Lokales Ollama &amp; Vision-Modelle"
+        Width="720" Height="640"
+        MinWidth="580" MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        CanResize="True">
+  <DockPanel Margin="18" LastChildFill="True">
+    <!-- Top: Ollama Runtime Status -->
+    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+      <TextBlock Text="Lokale KI einrichten (100 % offline auf deiner GPU)" FontSize="18" FontWeight="SemiBold" />
+      <Border Background="#19202A" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="8" Padding="12">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock x:Name="OllamaStatusTitle" Text="Prüfe lokales Ollama …" FontSize="13.5" FontWeight="SemiBold" />
+            <TextBlock x:Name="OllamaStatusDetail" Text="" FontSize="11.5" Foreground="#8B949E" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button x:Name="InstallWingetBtn" Content="Ollama installieren (winget)" Classes="accent" IsVisible="False" Click="OnInstallWingetClick" />
+            <Button x:Name="OpenWebsiteBtn" Content="ollama.com öffnen" IsVisible="False" Click="OnOpenWebsiteClick" />
+            <Button x:Name="StartOllamaBtn" Content="▶ Ollama starten" Classes="accent" IsVisible="False" Click="OnStartOllamaClick" />
+            <Button x:Name="RecheckBtn" Content="↻ Prüfen" Click="OnRecheckClick" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Prominent Live Download / Setup Progress Card -->
+      <Border x:Name="WorkProgressPanel" IsVisible="False" Background="#142628" BorderBrush="#2EA08A" BorderThickness="1" CornerRadius="8" Padding="12">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock x:Name="WorkProgressText" FontSize="12.5" FontWeight="SemiBold" Foreground="#C8F5EE" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button x:Name="CancelWorkBtn" Grid.Column="1" Content="Abbrechen" Classes="danger" Padding="10,4" FontSize="11.5" Margin="10,0,0,0" Click="OnCancelWorkClick" />
+          </Grid>
+          <ProgressBar x:Name="WorkProgressBar" Minimum="0" Maximum="100" Height="18"
+                       Background="#0B1117" Foreground="#2EA08A" CornerRadius="5"
+                       ShowProgressText="True" />
+        </StackPanel>
+      </Border>
+
+      <TextBlock Text="EMPFOHLENE VISION-MODELLE FÜR SMART-SCHNITT &amp; REGIE-PROMPTS" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" />
+    </StackPanel>
+
+    <!-- Bottom: Custom Model + Error + Close -->
+    <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,12,0,0">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBox x:Name="CustomModelBox" Watermark="Oder beliebiges Ollama-Modell laden (z. B. qwen2.5vl:32b oder llava:13b)" />
+        <Button x:Name="PullCustomBtn" Grid.Column="1" Content="⬇ Laden" Margin="8,0,0,0" Click="OnPullCustomClick" />
+      </Grid>
+
+      <TextBlock x:Name="ErrorText" IsVisible="False" Foreground="#F28B82" FontSize="12" TextWrapping="Wrap" />
+
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="Alle Modelle laufen komplett lokal auf deiner Grafikkarte. Kein Cloud-Upload von privaten Videos."
+                   FontSize="11.5" Foreground="#7F8C9A" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
+        <Button x:Name="CloseBtn" Grid.Column="1" Content="Fertig" Padding="16,6" Click="OnCloseClick" />
+      </Grid>
+    </StackPanel>
+
+    <!-- Center: Recommended Models List -->
+    <Border Background="#11161D" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="8" Padding="10">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="ModelsListPanel" Spacing="8" />
+      </ScrollViewer>
+    </Border>
+  </DockPanel>
+</Window>

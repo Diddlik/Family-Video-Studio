@@ -1,0 +1,56 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FamilyVideoStudio.Desktop.NewProjectDialog"
+        Title="Neues Projekt anlegen"
+        Width="700" Height="600"
+        MinWidth="560" MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        CanResize="True">
+  <DockPanel Margin="18" LastChildFill="True">
+    <!-- Top Fields -->
+    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+      <TextBlock Text="Neues Videoprojekt anlegen" FontSize="18" FontWeight="SemiBold" />
+      <Grid ColumnDefinitions="*,14,200">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Projektname" FontSize="12" Foreground="#9AA6B2" />
+          <TextBox x:Name="ProjectNameBox" Watermark="z. B. Sommerurlaub 2026 oder Klavierkonzert" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Spacing="4">
+          <TextBlock Text="Profil" FontSize="12" Foreground="#9AA6B2" />
+          <ComboBox x:Name="ProfileBox" HorizontalAlignment="Stretch" SelectedIndex="0">
+            <ComboBoxItem Content="Konzert (Multicam)" Tag="konzert" />
+            <ComboBoxItem Content="Urlaub / Highlights" Tag="urlaub" />
+            <ComboBoxItem Content="Familienereignis" Tag="familie" />
+          </ComboBox>
+        </StackPanel>
+      </Grid>
+
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="AUFNAHMEN / KAMERAS (Originale werden ausschließlich gelesen)" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" VerticalAlignment="Center" />
+        <Button x:Name="AddRecordingBtn" Grid.Column="1" Content="+ Aufnahme / Kamera hinzufügen" Click="OnAddRecordingClick" />
+      </Grid>
+    </StackPanel>
+
+    <!-- Bottom Progress + Action Buttons -->
+    <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+      <StackPanel x:Name="SyncProgressPanel" IsVisible="False" Spacing="4">
+        <TextBlock x:Name="SyncProgressText" FontSize="12" Foreground="#9EE0D2" />
+        <ProgressBar x:Name="SyncProgressBar" Minimum="0" Maximum="100" Height="6" Foreground="#2EA08A" />
+      </StackPanel>
+      <TextBlock x:Name="ErrorText" IsVisible="False" Foreground="#F28B82" FontSize="12" TextWrapping="Wrap" />
+      <Grid ColumnDefinitions="*,Auto,Auto">
+        <TextBlock Text="Tipp: Bei einer einzelnen Kamera (z. B. Urlaub) werden die Clips chronologisch aneinandergereiht; bei mehreren Kameras richtet Audio-Sync sie automatisch aus."
+                   FontSize="11.5" Foreground="#7F8C9A" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <Button x:Name="CancelBtn" Grid.Column="1" Content="Abbrechen" Margin="0,0,8,0" Click="OnCancelClick" />
+        <Button x:Name="CreateBtn" Grid.Column="2" Content="Projekt anlegen &amp; synchronisieren" Classes="accent" Click="OnCreateClick" />
+      </Grid>
+    </StackPanel>
+
+    <!-- Recordings List -->
+    <Border Background="#11161D" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="8" Padding="10">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="RecordingsPanel" Spacing="10" />
+      </ScrollViewer>
+    </Border>
+  </DockPanel>
+</Window>
