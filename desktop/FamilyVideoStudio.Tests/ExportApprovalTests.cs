@@ -43,6 +43,7 @@ public sealed class ExportApprovalTests : IDisposable
         WriteCameras();
         var project = Project(masterAudioEnd: 150);
 
+        ConcertDraftEngine.MarkPreviewChecked(project);
         ConcertDraftEngine.ApproveExport(project, incomplete: false);
         var info = await ConcertExporter.ExportMp4Async(project, _tempDir, width: 320, height: 180);
 
@@ -57,6 +58,7 @@ public sealed class ExportApprovalTests : IDisposable
     public async Task Export_WithApprovalOfEarlierDraft_IsRejected()
     {
         var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.MarkPreviewChecked(project);
         ConcertDraftEngine.ApproveExport(project, incomplete: false);
         var earlier = project.ExportApproval!;
 
@@ -74,6 +76,7 @@ public sealed class ExportApprovalTests : IDisposable
     public async Task Export_WhenDraftContentNoLongerMatchesApprovedDigest_IsRejected()
     {
         var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.MarkPreviewChecked(project);
         ConcertDraftEngine.ApproveExport(project, incomplete: false);
 
         // E.g. a hand-edited project file: content changed, stored digest kept.
@@ -89,6 +92,7 @@ public sealed class ExportApprovalTests : IDisposable
     {
         var project = Project(masterAudioEnd: 100);
         Assert.NotEmpty(project.Draft!.Warnings);
+        ConcertDraftEngine.MarkPreviewChecked(project);
 
         var approveEx = Assert.Throws<InvalidOperationException>(
             () => ConcertDraftEngine.ApproveExport(project, incomplete: false));
@@ -108,8 +112,10 @@ public sealed class ExportApprovalTests : IDisposable
     public void GaplessDraft_CannotBeApprovedAsIncomplete()
     {
         var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.MarkPreviewChecked(project);
 
-        Assert.Throws<InvalidOperationException>(() => ConcertDraftEngine.ApproveExport(project, incomplete: true));
+        var ex = Assert.Throws<InvalidOperationException>(() => ConcertDraftEngine.ApproveExport(project, incomplete: true));
+        Assert.Contains("keine Quelllücken", ex.Message);
         Assert.Null(project.ExportApproval);
     }
 
@@ -121,6 +127,7 @@ public sealed class ExportApprovalTests : IDisposable
         var project = Project(masterAudioEnd: 100);
         Assert.Equal(["Ton: 4,00–6,00 s"], ConcertDraftEngine.DescribeSourceGaps(project));
 
+        ConcertDraftEngine.MarkPreviewChecked(project);
         ConcertDraftEngine.ApproveExport(project, incomplete: true);
         store.SaveAtomic(project);
         var reopened = store.Read(project.Id);

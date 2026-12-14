@@ -396,6 +396,7 @@ public sealed class ConcertDraftValidatorTests
         try
         {
             var project = ValidProject();
+            ConcertDraftEngine.MarkPreviewChecked(project);
             ConcertDraftEngine.ApproveExport(project, incomplete: false);
             // The approved draft no longer matches the synchronization: the side camera became unsafe.
             project.Synchronization!.Recordings[Rec2][0].Status = "uncertain";

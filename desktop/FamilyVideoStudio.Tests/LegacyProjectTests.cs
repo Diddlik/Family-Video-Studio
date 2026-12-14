@@ -100,6 +100,7 @@ public sealed class LegacyProjectTests : IDisposable
 
         ConcertDraftValidator.Validate(project);
         Assert.NotEmpty(MpvEdlBuilder.Build(project, skipCuts: true).Segments);
+        ConcertDraftEngine.MarkPreviewChecked(project);
         ConcertDraftEngine.ApproveExport(project, incomplete: false);
         var info = await ConcertExporter.ExportMp4Async(project, _projectsDir, width: 320, height: 180);
         Assert.True(File.Exists(info.Path));

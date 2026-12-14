@@ -446,6 +446,8 @@ public static class ConcertDraftEngine
         var report = RequireTimeline(project);
         var draft = RequireDraft(project);
         ConcertDraftValidator.Validate(project, draft);
+        if (draft.Preview != draft.Digest)
+            throw new InvalidOperationException(PreviewRequiredMessage);
         if (draft.Warnings.Count > 0 && !incomplete)
         {
             var first = draft.Warnings.MinBy(w => w.StartFrame)!;
@@ -460,6 +462,23 @@ public static class ConcertDraftEngine
             Mode = incomplete ? "incomplete" : "complete",
         };
     }
+
+    public const string PreviewRequiredMessage = "Prüfe zuerst die Vorschau der aktuellen Schnittfassung.";
+
+    /// <summary>
+    /// Records that the preview of the current draft was checked (playback of its EDL started).
+    /// Approval needs it; every draft change clears it again. The mark is not part of the digest.
+    /// </summary>
+    public static void MarkPreviewChecked(ProjectDocument project)
+    {
+        var draft = RequireDraft(project);
+        ConcertDraftValidator.Validate(project, draft);
+        draft.Preview = draft.Digest;
+    }
+
+    /// <summary>True when the preview of the current draft was checked.</summary>
+    public static bool IsPreviewChecked(ProjectDocument project) =>
+        project.Draft is { } draft && draft.Preview is not null && draft.Preview == draft.Digest;
 
     /// <summary>
     /// Lists the source gaps of the draft in original time, e.g. "Ton: 4,00–6,00 s", for the approval confirmation.

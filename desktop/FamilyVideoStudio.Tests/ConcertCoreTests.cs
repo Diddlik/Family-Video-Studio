@@ -443,6 +443,7 @@ public sealed class ConcertCoreTests : IDisposable
         Assert.Equal(50, reopened.Draft!.Brightness[rec1]);
         Assert.Equal(-50, reopened.Draft.Brightness[rec2]);
 
+        ConcertDraftEngine.MarkPreviewChecked(reopened);
         ConcertDraftEngine.ApproveExport(reopened, incomplete: false);
         var info = await ConcertExporter.ExportMp4Async(reopened, projectsDir, width: 320, height: 180);
         Assert.True(File.Exists(info.Path));
