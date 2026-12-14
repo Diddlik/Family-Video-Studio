@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 namespace FamilyVideoStudio.Core;
 
@@ -217,6 +216,9 @@ public static class AudioSyncEngine
         }
         progress?.Report(new AnalysisProgress(2, 2, "Synchronisation abgeschlossen", 100, masterCursorSec, masterCursorSec));
 
+        foreach (var source in reportRecordings.Values.SelectMany(list => list))
+            source.Identity = SourceIdentity.TryRead(source.Path);
+
         var syncReport = new SyncReport
         {
             Fps = Fps,
@@ -240,7 +242,7 @@ public static class AudioSyncEngine
         var masterId = syncReport.Master!;
         var minFrame = syncReport.StartFrame;
         var maxFrame = syncReport.EndFrame;
-        var syncDigest = SyncDigest(syncReport);
+        var syncDigest = ConcertDraftEngine.ComputeSyncDigest(syncReport);
         var direction = new DirectionSpec { ShotFrames = 8 * Fps, Preferred = [masterId] };
         var video = ConcertDraftEngine.PlanVideo(project, direction);
         var audio = ConcertDraftEngine.BuildMasterAudio(syncReport);
@@ -397,9 +399,6 @@ public static class AudioSyncEngine
         return new TrackCoverage { StreamIndex = streamIndex.Value, StartFrame = f0, EndFrame = f1 };
     }
 
-    private static string SyncDigest(SyncReport report) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(report)))).ToLowerInvariant();
-
     /// <summary>
     /// Builds the master audio plan like the Python precursor: reference segments of the preferred
     /// audio source, gaps where it has no sound, and synchronized replacement candidates per gap.
@@ -509,7 +508,7 @@ public static class AudioSyncEngine
 
         if (project.Draft is { } draft)
         {
-            draft.SyncDigest = SyncDigest(report);
+            draft.SyncDigest = ConcertDraftEngine.ComputeSyncDigest(report);
             ConcertDraftEngine.FinalizeDraft(project, draft, report);
         }
         project.ExportApproval = null;

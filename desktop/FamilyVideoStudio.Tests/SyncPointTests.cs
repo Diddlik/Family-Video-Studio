@@ -79,6 +79,7 @@ public sealed class SyncPointTests : IDisposable
         Assert.DoesNotContain(project.Draft.Warnings, w => w.Kind == "audio");
         Assert.NotEqual(digestBefore, project.Draft.Digest);
         Assert.Null(project.ExportApproval);
+        ConcertDraftValidator.Validate(project); // the confirmed replacement is trusted master audio
     }
 
     [Fact]
@@ -160,7 +161,8 @@ public sealed class SyncPointTests : IDisposable
             "master": "r1", "suggested_master": "r1", "master_timeline_complete": true,
             "recordings": {
               "r1": [{"source_index": 0, "path": "C:/a.mov", "status": "reference", "duration": 6.0,
-                      "offset_seconds": 0.0, "rate": 1.0, "identity": [1, 2],
+                      "offset_seconds": 0.0, "rate": 1.0,
+                      "identity": {"device": 1, "inode": 2, "size": 3, "modified_ns": 4, "changed_ns": 5},
                       "video": {"stream_index": 0, "start_frame": 0, "end_frame": 150},
                       "audio": {"stream_index": 1, "start_frame": 0, "end_frame": 150}}],
               "r2": [{"source_index": 0, "path": "C:/b.mov", "status": "uncertain", "duration": 5.0,
@@ -201,8 +203,6 @@ public sealed class SyncPointTests : IDisposable
         Assert.Equal("replacement", replacement.GetProperty("kind").GetString());
         Assert.False(audio.GetProperty("segments")[0].TryGetProperty("gap", out _));
         Assert.Equal(System.Text.Json.JsonValueKind.Number, root.GetProperty("sync_settings")[0].GetProperty("audio_stream").ValueKind);
-        var identity = root.GetProperty("synchronization").GetProperty("recordings").GetProperty("r1")[0].GetProperty("identity");
-        Assert.Equal([1, 2], identity.EnumerateArray().Select(e => e.GetInt32()));
     }
 
     [Fact]

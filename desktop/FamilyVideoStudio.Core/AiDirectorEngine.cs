@@ -53,8 +53,9 @@ public static class AiDirectorEngine
     {
         var report = project.Synchronization
             ?? throw new InvalidOperationException("Das Projekt ist noch nicht synchronisiert.");
-        var draft = project.Draft
-            ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf.");
+        // Work on a copy: the proposal is only adopted after it passed the validator.
+        var draft = ConcertDraftEngine.CloneDraft(project.Draft
+            ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf."));
 
         var totalFrames = report.EndFrame - report.StartFrame;
         if (totalFrames <= 0)
@@ -159,7 +160,6 @@ public static class AiDirectorEngine
         }
 
         draft.Video = ConcertDraftEngine.CompactVideo(videoSpans);
-        ConcertDraftEngine.ValidateTimeline(draft, report);
         var keepIntervals = ConcertDraftEngine.KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame);
         draft.Audio = ConcertDraftEngine.Inside(ConcertDraftEngine.BuildMasterAudio(report), keepIntervals);
         draft.Warnings = [
@@ -168,6 +168,8 @@ public static class AiDirectorEngine
         ];
         draft.Preview = null;
         draft.Digest = ConcertDraftEngine.ComputeDraftDigest(draft);
+        ConcertDraftValidator.Validate(project, draft);
+        project.Draft = draft;
         project.ExportApproval = null;
 
         var keptFrames = draft.Video.Sum(v => v.EndFrame - v.StartFrame);

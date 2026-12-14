@@ -148,8 +148,38 @@ public sealed class SyncSourceReport
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<SyncAnchor>? Anchors { get; set; }
 
+    /// <summary>File identity at synchronization time. Optional: older projects have none.</summary>
+    [JsonPropertyName("identity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SourceIdentity? Identity { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed record SourceIdentity
+{
+    [JsonPropertyName("size")]
+    public long Size { get; init; }
+
+    [JsonPropertyName("modified_utc_ticks")]
+    public long ModifiedUtcTicks { get; init; }
+
+    /// <summary>Current identity of a regular file, or null if it is not available.</summary>
+    public static SourceIdentity? TryRead(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists)
+                return null;
+            return new SourceIdentity { Size = info.Length, ModifiedUtcTicks = info.LastWriteTimeUtc.Ticks };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
 }
 
 public sealed class TrackCoverage
