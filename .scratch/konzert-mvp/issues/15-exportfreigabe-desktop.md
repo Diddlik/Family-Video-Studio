@@ -1,6 +1,6 @@
 # 15 · Exportfreigabe in der Desktop-App
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: Keine
 
 - [Spezifikation](../spec.md) (User Stories 26–29)
@@ -13,7 +13,16 @@ Blocked by: Keine
 
 ## Abnahme
 
-- [ ] Die Schaltfläche **Geprüfte Fassung freigeben** bindet die Freigabe an `draft.Digest`. Jede Änderung am Entwurf hebt die Freigabe auf, so wie heute schon in `FinalizeDraft`.
-- [ ] Bei Quelllücken ist nur **Als unvollständig freigeben** möglich, nach einer Bestätigung mit Liste der Lücken. Der Export ist ohne passende Freigabe gesperrt. `ConcertExporter` lehnt einen fehlenden oder veralteten Digest ab.
-- [ ] Freigabe und letzter Export bleiben beim Wiederöffnen erhalten, solange der Digest gleich ist.
-- [ ] Tests prüfen den Export ohne Freigabe, mit veralteter Freigabe, mit Lücken und Standardfreigabe (alle abgelehnt) sowie mit Lücken und unvollständiger Freigabe (erlaubt).
+- [x] Die Schaltfläche **Geprüfte Fassung freigeben** bindet die Freigabe an `draft.Digest`. Jede Änderung am Entwurf hebt die Freigabe auf, so wie heute schon in `FinalizeDraft`.
+- [x] Bei Quelllücken ist nur **Als unvollständig freigeben** möglich, nach einer Bestätigung mit Liste der Lücken. Der Export ist ohne passende Freigabe gesperrt. `ConcertExporter` lehnt einen fehlenden oder veralteten Digest ab.
+- [x] Freigabe und letzter Export bleiben beim Wiederöffnen erhalten, solange der Digest gleich ist.
+- [x] Tests prüfen den Export ohne Freigabe, mit veralteter Freigabe, mit Lücken und Standardfreigabe (alle abgelehnt) sowie mit Lücken und unvollständiger Freigabe (erlaubt).
+
+## Ergebnis
+
+- `ConcertDraftEngine.ApproveExport(project, incomplete)` bindet die Freigabe an `draft.Digest`. Bei Quelllücken ist nur die unvollständige Freigabe möglich, ohne Lücken nur die vollständige (Fehlermeldungen wie im Python-Vorläufer). `IsExportApproved` prüft gespeicherten Digest, neu berechneten Digest und den zum Lückenstand passenden Modus. `DescribeSourceGaps` liefert die Lückenliste für die Bestätigung. Jede Entwurfsänderung hebt die Freigabe wie bisher in `FinalizeDraft` auf.
+- `ConcertExporter.ExportMp4Async` hat keinen `allowIncomplete`-Schalter mehr. Er lehnt fehlende, veraltete oder unpassende Freigaben vor dem Rendern ab, übernimmt den Modus aus der Freigabe und überschreibt `ExportApproval` nicht mehr.
+- `MainWindow`: Schaltfläche **Geprüfte Fassung freigeben** bzw. **Als unvollständig freigeben** (mit Bestätigungsdialog und Lückenliste), Finalexport nur mit gültiger Freigabe aktiv, Statusanzeige für Freigabe und letzten Export zum aktuellen Digest. Freigabe und letzter Export liegen im Projekt-JSON und bleiben beim Wiederöffnen erhalten.
+- Tests in `desktop/FamilyVideoStudio.Tests/ExportApprovalTests.cs` (7 neue Tests): ohne Freigabe, mit veralteter Freigabe, mit manipuliertem Entwurf, mit Lücken und Standardfreigabe (alle abgelehnt), ohne Lücken als unvollständig (abgelehnt), mit Lücken und unvollständiger Freigabe (Export erlaubt, übersteht Wiederöffnen), Standardfreigabe ohne Lücken (Export erlaubt). Der bestehende Exporttest gibt jetzt vor dem Export frei.
+- `dotnet build desktop/FamilyVideoStudio.sln`: 0 Warnungen, 0 Fehler. `dotnet test desktop/FamilyVideoStudio.sln`: 19/19 grün.
+- Nicht manuell geprüft: Die neue Schaltfläche und der Bestätigungsdialog wurden nicht in der laufenden App geklickt.

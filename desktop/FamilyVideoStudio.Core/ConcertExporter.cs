@@ -11,7 +11,6 @@ public static class ConcertExporter
     public static async Task<FinalExportInfo> ExportMp4Async(
         ProjectDocument project,
         string projectsDirectory,
-        bool allowIncomplete = false,
         int width = 1920,
         int height = 1080,
         CancellationToken cancellationToken = default)
@@ -22,9 +21,7 @@ public static class ConcertExporter
             ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf.");
 
         ConcertDraftEngine.ValidateTimeline(draft, report);
-
-        if (draft.Warnings.Count > 0 && !allowIncomplete)
-            throw new InvalidOperationException("Der Standardexport ist wegen Quelllücken gesperrt. Aktiviere den unvollständigen Export, wenn die Lücken gewollt sind.");
+        var approval = ConcertDraftEngine.RequireApprovedExport(project);
 
         var exportDir = Path.Combine(projectsDirectory, "Exporte", project.Id);
         Directory.CreateDirectory(exportDir);
@@ -54,14 +51,13 @@ public static class ConcertExporter
             var info = new FinalExportInfo
             {
                 Digest = draft.Digest,
-                Mode = draft.Warnings.Count > 0 ? "incomplete" : "complete",
+                Mode = approval.Mode,
                 Path = finalPath,
                 Width = width,
                 Height = height,
                 Fps = report.Fps,
                 Gaps = gaps,
             };
-            project.ExportApproval = new ExportApproval { Digest = draft.Digest, Mode = info.Mode };
             project.FinalExport = info;
             return info;
         }
