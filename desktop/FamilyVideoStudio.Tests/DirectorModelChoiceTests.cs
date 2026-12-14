@@ -50,6 +50,20 @@ public sealed class DirectorModelChoiceTests
         Assert.Equal(["completion", "vision", "thinking"], await client.GetCapabilitiesAsync("qwen3-vl:8b"));
     }
 
+    [Fact]
+    public void SceneAnalysis_UsesAVisionModelWithoutThinking()
+    {
+        var caps = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["qwen3-vl:8b"] = ["completion", "vision", "thinking"],
+            ["llama3:8b"] = ["completion"],
+            ["gemma3:12b"] = ["completion", "vision"],
+        };
+
+        Assert.Equal("gemma3:12b", OllamaClient.PickVisionModel("qwen3-vl:8b", ["qwen3-vl:8b", "llama3:8b", "gemma3:12b"], caps));
+        Assert.Equal("qwen3-vl:8b", OllamaClient.PickVisionModel("qwen3-vl:8b", ["qwen3-vl:8b", "llama3:8b"], caps));
+    }
+
     private sealed class Stub(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

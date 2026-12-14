@@ -1118,11 +1118,24 @@ public partial class MainWindow : Window
     /// <summary>Thinking models (e.g. qwen3-vl) return nothing for the long direction prompt; use an installed model without thinking.</summary>
     private async Task<string> PickDirectorModelAsync(string selected, CancellationToken ct)
     {
+        var (installed, caps) = await InstalledModelCapabilitiesAsync(ct);
+        return OllamaClient.PickDirectorModel(selected, installed, caps);
+    }
+
+    /// <summary>Thinking models overflow their context with several images; the scene analysis uses a vision model without thinking.</summary>
+    private async Task<string> PickVisionModelAsync(string selected, CancellationToken ct)
+    {
+        var (installed, caps) = await InstalledModelCapabilitiesAsync(ct);
+        return OllamaClient.PickVisionModel(selected, installed, caps);
+    }
+
+    private async Task<(List<string> Installed, Dictionary<string, IReadOnlyList<string>> Caps)> InstalledModelCapabilitiesAsync(CancellationToken ct)
+    {
         var installed = OllamaModelBox.Items.OfType<string>().ToList();
         var caps = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (var model in installed)
             caps[model] = await _ollama.GetCapabilitiesAsync(model, ct);
-        return OllamaClient.PickDirectorModel(selected, installed, caps);
+        return (installed, caps);
     }
 
     private async Task RunAnalysisAndCutAsync(bool forceRebuildCatalog, bool runDirectorOnly)
@@ -1195,9 +1208,12 @@ public partial class MainWindow : Window
                     {
                         AnalysisProgressPanel.IsVisible = true;
                         AnalysisProgressBar.Value = 0;
-                        AnalysisProgressText.Text = $"Starte Vision-Szenenanalyse ({selectedModel}) …";
+                        var visionModel = await PickVisionModelAsync(selectedModel, _analysisCts.Token);
+                        AnalysisProgressText.Text = visionModel == selectedModel
+                            ? $"Starte Vision-Szenenanalyse ({visionModel}) …"
+                            : $"Starte Vision-Szenenanalyse ({visionModel}; {selectedModel} denkt bei Bildern zu lange) …";
                         _cachedCatalog = await AiSceneCatalogBuilder.BuildAsync(
-                            _project, _cachedAnalysis, _ollama, selectedModel, progress, _analysisCts.Token);
+                            _project, _cachedAnalysis, _ollama, visionModel, progress, _analysisCts.Token);
                         AiSceneCatalogBuilder.SaveCached(_store.DirectoryPath, _project.Id, _cachedCatalog);
                         UpdateAiCatalogStatus();
                         UpdateTimelineScenes();

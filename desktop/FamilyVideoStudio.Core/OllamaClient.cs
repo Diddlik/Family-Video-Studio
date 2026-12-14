@@ -184,6 +184,21 @@ public sealed class OllamaClient : IOllamaClient
         return installed.FirstOrDefault(m => m != selected && Known(capabilities, m) && !Thinks(capabilities, m)) ?? selected;
     }
 
+    /// <summary>
+    /// The model for the scene analysis: it must see images, and thinking models overflow their context with
+    /// several images. Prefers an installed vision model without thinking; otherwise keeps the selection.
+    /// </summary>
+    public static string PickVisionModel(
+        string selected,
+        IReadOnlyList<string> installed,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> capabilities)
+    {
+        static bool Has(IReadOnlyDictionary<string, IReadOnlyList<string>> caps, string m, string cap) =>
+            caps.TryGetValue(m, out var c) && c.Contains(cap);
+        if (!Has(capabilities, selected, "thinking")) return selected;
+        return installed.FirstOrDefault(m => m != selected && Has(capabilities, m, "vision") && !Has(capabilities, m, "thinking")) ?? selected;
+    }
+
     /// <summary>The outermost JSON object in a model answer (strips code fences and prose), or null if there is none.</summary>
     public static string? ExtractJsonObject(string? text)
     {

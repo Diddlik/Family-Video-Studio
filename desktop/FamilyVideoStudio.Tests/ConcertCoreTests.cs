@@ -786,11 +786,14 @@ public sealed class ConcertCoreTests : IDisposable
         {
             if (prompt.Contains("Standbilder derselben Kamera"))
                 return "{\"role\":\"side\",\"description\":\"Seitlich auf das Klavier\"}";
-            if (prompt.Contains("Audio: speech"))
+            if (prompt.Contains("Gesicht zur Kamera"))
             {
                 speechPrompts.Add(prompt);
-                return $"{{\"activity\":\"Gedicht\",\"best_camera\":\"V2\",\"face_cameras\":{faceCameras},\"highlight\":0.8}}";
+                var label = prompt.Contains("Kamera V1") ? "V1" : "V2";
+                return faceCameras.Contains(label) ? "{\"face\":\"front\"}" : "{\"face\":\"profile\"}";
             }
+            if (prompt.Contains("Audio: speech"))
+                return "{\"activity\":\"Gedicht\",\"best_camera\":\"V2\",\"highlight\":0.8}";
             return "{\"activity\":\"Klavierspiel\",\"best_camera\":\"V1\",\"highlight\":0.6}";
         });
         var catalog = await AiSceneCatalogBuilder.BuildAsync(project, signal, vision, "vision:1b");
@@ -804,7 +807,7 @@ public sealed class ConcertCoreTests : IDisposable
         });
         await AiDirectorEngine.ApplyAsync(project, EditPreset.ById("concert-dynamic"), signal, catalog, "", director, "text:1b");
 
-        Assert.Contains("Gesicht", Assert.Single(speechPrompts));
+        Assert.Equal(2, speechPrompts.Count); // one question per camera image of the poem
         var poem = project.Draft!.Video.Where(v => v.StartFrame < 19 * 25 && 11 * 25 < v.EndFrame).ToList();
         Assert.NotEmpty(poem);
         Assert.All(poem, v => Assert.Equal(project.Recordings[expectedRecording].Id, v.Recording));
@@ -821,5 +824,23 @@ public sealed class ConcertCoreTests : IDisposable
             System.Text.RegularExpressions.Regex.Replace(json, "\"format_version\":\\s*\\d+,?", ""));
 
         Assert.Null(AiSceneCatalogBuilder.TryLoadCached(_tempDir, project));
+    }
+
+    [Fact]
+    public void FaceCameras_AreTheCamerasThatShowAFrontFaceInMostSpokenScenes()
+    {
+        // The Fuji shows a profile in two of three poems: one wrong "front" answer does not make it a face camera.
+        var votes = new List<(int Scene, string Camera, bool Front)>
+        {
+            (0, "V2", false), (0, "V3", true),
+            (1, "V1", true), (1, "V2", true), (1, "V3", true),
+            (2, "V2", false), (2, "V3", true),
+        };
+
+        var faces = AiSceneCatalogBuilder.FaceCamerasByMajority(votes);
+
+        Assert.Equal(["V3"], faces[0]);
+        Assert.Equal(["V1", "V3"], faces[1]);
+        Assert.Equal(["V3"], faces[2]);
     }
 }
