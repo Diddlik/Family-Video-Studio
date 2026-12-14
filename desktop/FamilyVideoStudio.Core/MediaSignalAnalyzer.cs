@@ -61,7 +61,7 @@ public static class MediaSignalAnalyzer
     private const int ThumbHeight = 72;
 
     /// <summary>Bump when the analysis method changes, so stored results from the old method are ignored.</summary>
-    private const int CacheFormatVersion = 1;
+    private const int CacheFormatVersion = 2; // 2: speech feature from syllable rhythm and pauses
 
     private sealed record CachedAnalysis(int FormatVersion, MediaSignalAnalysis Analysis);
 
@@ -138,7 +138,8 @@ public static class MediaSignalAnalyzer
         var totalFrames = Math.Max(1, report.EndFrame - report.StartFrame);
         var binCount = (totalFrames + AudioBinFrames - 1) / AudioBinFrames;
         var energy = new double[binCount];
-        var speech = new double[binCount];
+        // Speech-band power (300–3400 Hz) at 100 frames per second, for the syllable/pause speech feature.
+        var speechBandEnvelope = new double[binCount * SpeechFeature.FramesPerBin];
 
         var segments = ConcertDraftEngine.BuildMasterAudio(report);
         var totalAudioSec = Math.Max(0.1, segments.Sum(s => (s.EndFrame - s.StartFrame) / (double)report.Fps));
@@ -188,6 +189,9 @@ public static class MediaSignalAnalyzer
 
             if (pcm.Length < 4) continue;
 
+            var firstEnvelopeFrame = (seg.StartFrame - report.StartFrame) * SpeechFeature.FramesPerSecond / report.Fps;
+            SpeechFeature.AddBandEnvelope(pcm, rate, speechBandEnvelope, firstEnvelopeFrame);
+
             var samplesPerBin = Math.Max(1, AudioSampleRate * AudioBinFrames / report.Fps);
             var totalSamples = pcm.Length / 2;
             var segBinCount = (seg.EndFrame - seg.StartFrame + AudioBinFrames - 1) / AudioBinFrames;
@@ -199,27 +203,18 @@ public static class MediaSignalAnalyzer
                 if (s1 <= s0) continue;
 
                 double sumSq = 0;
-                int zeroCrossings = 0;
-                short prev = BitConverter.ToInt16(pcm, s0 * 2);
                 for (var s = s0; s < s1; s++)
                 {
-                    var sample = BitConverter.ToInt16(pcm, s * 2);
-                    var norm = sample / 32768.0;
+                    var norm = BitConverter.ToInt16(pcm, s * 2) / 32768.0;
                     sumSq += norm * norm;
-                    if ((sample >= 0) != (prev >= 0)) zeroCrossings++;
-                    prev = sample;
                 }
-                var count = s1 - s0;
-                var rms = Math.Sqrt(sumSq / count);
-                var zcr = zeroCrossings / (double)count;
-                var speechBand = zcr >= 0.03 && zcr <= 0.30 ? 1.0 - Math.Abs(zcr - 0.14) / 0.18 : 0.15;
+                var rms = Math.Sqrt(sumSq / (s1 - s0));
 
                 var globalFrame = seg.StartFrame + b * AudioBinFrames;
                 var globalBin = (globalFrame - report.StartFrame) / AudioBinFrames;
                 if (globalBin >= 0 && globalBin < binCount)
                 {
                     energy[globalBin] = rms;
-                    speech[globalBin] = Math.Clamp(rms * 3.5 * speechBand, 0.0, 1.0);
                 }
             }
         }
@@ -236,7 +231,8 @@ public static class MediaSignalAnalyzer
             prevNorm = normE;
             var f0 = report.StartFrame + i * AudioBinFrames;
             var f1 = Math.Min(report.EndFrame, f0 + AudioBinFrames);
-            bins.Add(new AudioBin(f0, f1, normE, onset, speech[i]));
+            var speech = SpeechFeature.Score(speechBandEnvelope, i * SpeechFeature.FramesPerBin + SpeechFeature.FramesPerBin / 2);
+            bins.Add(new AudioBin(f0, f1, normE, onset, speech));
         }
         return bins;
     }

@@ -6,6 +6,12 @@ namespace FamilyVideoStudio.Core;
 
 public sealed class AiSceneCatalog
 {
+    /// <summary>2: scenes carry speech detected from syllable rhythm and pauses; older catalogs miss poems.</summary>
+    public const int CurrentFormatVersion = 2;
+
+    [JsonPropertyName("format_version")]
+    public int FormatVersion { get; set; }
+
     [JsonPropertyName("sync_digest")]
     public string SyncDigest { get; set; } = "";
 
@@ -85,7 +91,9 @@ public static class AiSceneCatalogBuilder
         try
         {
             var loaded = JsonSerializer.Deserialize<AiSceneCatalog>(File.ReadAllText(path));
-            return loaded is not null && loaded.SyncDigest == project.Draft.SyncDigest ? loaded : null;
+            return loaded is { FormatVersion: AiSceneCatalog.CurrentFormatVersion } && loaded.SyncDigest == project.Draft.SyncDigest
+                ? loaded
+                : null;
         }
         catch
         {
@@ -126,8 +134,9 @@ public static class AiSceneCatalogBuilder
         var avgS = sumS / count;
         var avgO = sumO / count;
 
+        // Speech first: a poem read without a microphone is far quieter than the songs.
+        if (avgS >= 0.35 && avgE >= 0.01) return "speech";
         if (avgE < 0.08) return "quiet";
-        if (avgS >= 0.42 && avgE < 0.65 && avgO < 0.22) return "speech";
         if (avgE >= 0.72 && avgO < 0.14) return "applause";
         return "music";
     }
@@ -258,7 +267,9 @@ public static class AiSceneCatalogBuilder
                     $"(Grund: {detected.BoundaryReason} · Audio: {audioType}).\n" +
                     $"Gezeigte Bilder in Reihenfolge: {imgList}.\n" +
                     "Beschreibe knapp was passiert (z.B. Gedicht/Ansage am Mikrofon, Klavierspiel, Applaus, Verbeugung, Strand, Kinder spielen, Autofahrt, verwackelt/verdeckt) " +
-                    "und welche Kamera das Motiv am besten zeigt.\n" +
+                    (audioType == "speech"
+                        ? "In dieser Szene wird gesprochen (Gedicht oder Ansage). Wähle als best_camera die Kamera, die das Gesicht der vortragenden Person am deutlichsten von vorne zeigt, nicht die Kamera mit der schönsten Totale.\n"
+                        : "und welche Kamera das Motiv am besten zeigt.\n") +
                     "Gib genau dieses JSON zurück: {\"activity\":\"kurze Beschreibung\",\"best_camera\":\"V1|V2|...\",\"avoid_cameras\":[],\"highlight\":0.0-1.0,\"notes\":\"kurzer Grund\"}";
 
                 try
@@ -292,6 +303,7 @@ public static class AiSceneCatalogBuilder
 
         return new AiSceneCatalog
         {
+            FormatVersion = AiSceneCatalog.CurrentFormatVersion,
             SyncDigest = draft.SyncDigest,
             Model = model,
             CreatedUtc = DateTime.UtcNow.ToString("O"),

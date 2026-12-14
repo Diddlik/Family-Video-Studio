@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using FamilyVideoStudio.Core;
@@ -618,34 +619,35 @@ public sealed class ConcertCoreTests : IDisposable
         Assert.True(MediaSignalAnalyzer.ComputeSceneDelta(dark, bright) > 0.8);
     }
 
-    private async Task<(ProjectDocument Project, MediaSignalAnalysis Signal)> PrepareAiProjectAsync()
+    private async Task<(ProjectDocument Project, MediaSignalAnalysis Signal)> PrepareAiProjectAsync(
+        int seconds = 12, string audio = "sine=frequency=440:sample_rate=48000")
     {
         var camSide = Path.Combine(_tempDir, "Fuji_Seite.mov");
         var camFront = Path.Combine(_tempDir, "Handy_Vorne.mov");
         RunFfmpeg([
             "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-            "-t", "12", "-c:v", "libx264", "-c:a", "pcm_s16le", camSide
+            "-f", "lavfi", "-i", audio,
+            "-t", seconds.ToString(CultureInfo.InvariantCulture), "-c:v", "libx264", "-c:a", "pcm_s16le", camSide
         ]);
         RunFfmpeg([
             "-f", "lavfi", "-i", "smptebars=size=160x90:rate=25",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-            "-t", "12", "-c:v", "libx264", "-c:a", "pcm_s16le", camFront
+            "-f", "lavfi", "-i", audio,
+            "-t", seconds.ToString(CultureInfo.InvariantCulture), "-c:v", "libx264", "-c:a", "pcm_s16le", camFront
         ]);
 
         var project = SampleProject(camSide, camFront);
         project.Recordings[0].Name = "Fuji";
         project.Recordings[1].Name = "Handy";
-        project.Synchronization!.EndFrame = 300;
-        project.Synchronization.DurationFrames = 300;
+        project.Synchronization!.EndFrame = seconds * 25;
+        project.Synchronization.DurationFrames = seconds * 25;
         foreach (var list in project.Synchronization.Recordings.Values)
         {
-            list[0].Duration = 12.0;
-            list[0].Video!.EndFrame = 300;
-            list[0].Audio!.EndFrame = 300;
+            list[0].Duration = seconds;
+            list[0].Video!.EndFrame = seconds * 25;
+            list[0].Audio!.EndFrame = seconds * 25;
         }
-        project.Synchronization.MasterAudio.Segments[0].EndFrame = 300;
-        project.Draft!.Sections = [new SectionSpan { StartFrame = 0, EndFrame = 300, Kind = "protected" }];
+        project.Synchronization.MasterAudio.Segments[0].EndFrame = seconds * 25;
+        project.Draft!.Sections = [new SectionSpan { StartFrame = 0, EndFrame = seconds * 25, Kind = "protected" }];
         project.Draft.Video = ConcertDraftEngine.PlanVideo(project, project.Draft.Direction);
         project.Draft.Audio = ConcertDraftEngine.BuildMasterAudio(project.Synchronization);
         ResealAfterSyncChange(project);
@@ -699,7 +701,7 @@ public sealed class ConcertCoreTests : IDisposable
             "qwen2.5vl:7b",
             targetDurationSeconds: 10.0);
 
-        Assert.NotEmpty(project.Draft.Video);
+        Assert.NotEmpty(project.Draft!.Video);
         Assert.Equal(0, project.Draft.Video[0].StartFrame);
         Assert.Equal(project.Recordings[1].Id, project.Draft.Video[0].Recording);
         Assert.Equal("Gedicht von vorne", aiResult.ReasonsByStartFrame[0]);
@@ -753,5 +755,68 @@ public sealed class ConcertCoreTests : IDisposable
 
         Assert.Contains("\"think\":false", sentBody);
         Assert.Equal("{\"decisions\":[]}", json);
+    }
+
+    private const string PoemBetweenSongs =
+        "aevalsrc='if(between(t,10,20),0.07*(sin(2*PI*500*t)+sin(2*PI*1500*t))/2*gt(sin(2*PI*4*t),0.3)*lt(mod(t,2.5),1.8)," +
+        "0.25*(sin(2*PI*262*t)+sin(2*PI*330*t)+sin(2*PI*392*t))/3)':s=48000";
+
+    [Fact]
+    public async Task SceneDetector_RecognizesQuietPoemBetweenSongsAsSpeech()
+    {
+        // Song 0–10 s, a poem read 11 dB quieter with syllables and pauses 10–20 s, song 20–30 s.
+        var (project, signal) = await PrepareAiProjectAsync(30, PoemBetweenSongs);
+
+        var scenes = SceneDetector.DetectScenes(project, signal);
+
+        var poem = Assert.Single(scenes, s => s.AudioType == "speech");
+        Assert.InRange(poem.StartFrame / 25.0, 9.0, 11.0);
+        Assert.InRange(poem.EndFrame / 25.0, 19.0, 21.0);
+        Assert.All(scenes.Where(s => s.EndFrame <= 9 * 25 || s.StartFrame >= 21 * 25), s => Assert.Equal("music", s.AudioType));
+    }
+
+    [Fact]
+    public async Task Poem_IsShownFromTheCameraThatSeesTheFace()
+    {
+        var (project, signal) = await PrepareAiProjectAsync(30, PoemBetweenSongs);
+        var speechPrompts = new List<string>();
+        var vision = new FakeOllamaClient((_, prompt, _) =>
+        {
+            if (prompt.Contains("Standbilder derselben Kamera"))
+                return "{\"role\":\"side\",\"description\":\"Seitlich auf das Klavier\"}";
+            if (prompt.Contains("Audio: speech"))
+            {
+                speechPrompts.Add(prompt);
+                return "{\"activity\":\"Gedicht\",\"best_camera\":\"V2\",\"highlight\":0.8}";
+            }
+            return "{\"activity\":\"Klavierspiel\",\"best_camera\":\"V1\",\"highlight\":0.6}";
+        });
+        var catalog = await AiSceneCatalogBuilder.BuildAsync(project, signal, vision, "vision:1b");
+
+        // The director model decides nothing for the poem: the face camera from the scene analysis wins.
+        var director = new FakeOllamaClient((system, _, _) =>
+        {
+            Assert.Contains("Gesicht", system);
+            return "{\"decisions\":[]}";
+        });
+        await AiDirectorEngine.ApplyAsync(project, EditPreset.ById("concert-dynamic"), signal, catalog, "", director, "text:1b");
+
+        Assert.Contains("Gesicht", Assert.Single(speechPrompts));
+        var poemMiddle = 15 * 25;
+        var shot = Assert.Single(project.Draft!.Video, v => v.StartFrame <= poemMiddle && poemMiddle < v.EndFrame);
+        Assert.Equal(project.Recordings[1].Id, shot.Recording);
+    }
+
+    [Fact]
+    public void SceneCatalog_FromBeforeSpeechDetection_IsNotReused()
+    {
+        var project = SampleProject(TestSources.Placeholder("Alt-1.mov"), TestSources.Placeholder("Alt-2.mov"));
+        var old = new AiSceneCatalog { SyncDigest = project.Draft!.SyncDigest, Model = "alt" };
+        AiSceneCatalogBuilder.SaveCached(_tempDir, project.Id, old);
+        var json = File.ReadAllText(AiSceneCatalogBuilder.CatalogPath(_tempDir, project.Id));
+        File.WriteAllText(AiSceneCatalogBuilder.CatalogPath(_tempDir, project.Id),
+            System.Text.RegularExpressions.Regex.Replace(json, "\"format_version\":\\s*\\d+,?", ""));
+
+        Assert.Null(AiSceneCatalogBuilder.TryLoadCached(_tempDir, project));
     }
 }

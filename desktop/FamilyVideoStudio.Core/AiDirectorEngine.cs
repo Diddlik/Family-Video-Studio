@@ -109,7 +109,9 @@ public static class AiDirectorEngine
             var keep = !allowCutting || seg.ProtectedMusic || (dec?.Keep ?? (seg.Highlight >= 0.45));
             if (!keep) continue;
 
-            var chosen = ResolveCamera(seg, dec?.Camera, lastRec, preset.VarietyBonus);
+            // Spoken scenes (poem, announcement): without a decision, the camera that sees the face wins.
+            var requested = dec?.Camera ?? (seg.AudioType == "speech" ? seg.VisionBestCamera : null);
+            var chosen = ResolveCamera(seg, requested, lastRec, preset.VarietyBonus);
             lastRec = chosen?.RecordingId;
             var reason = string.IsNullOrWhiteSpace(dec?.Reason)
                 ? (chosen is not null ? $"{seg.Activity} → {chosen.Name}" : seg.Activity)
@@ -341,6 +343,7 @@ public static class AiDirectorEngine
             cutRule + " " +
             "Wähle für 'camera' AUSSCHLIESSLICH eine Spur-Kennung (z.B. V1, V2, V3) aus der Liste 'available' des jeweiligen Segments. " +
             "Vermeide unnötige Hektik, folge dem Regiewunsch des Benutzers präzise und achte auf Bildqualität (q=0.0..1.0). " +
+            "Bei audio=speech wird ein Gedicht oder eine Ansage vorgetragen: zeige dort die Kamera, die das Gesicht der sprechenden Person zeigt (meist vision_tip), und wechsle innerhalb eines Vortrags nicht hin und her. " +
             "Antworte ausschließlich als JSON-Objekt im Format: " +
             "{\"decisions\":[{\"id\":0,\"keep\":true,\"camera\":\"V1\",\"reason\":\"kurzer Grund max 8 Wörter\"}]}";
     }
