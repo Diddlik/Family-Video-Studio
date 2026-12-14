@@ -21,8 +21,9 @@ public static class SmartCutEngine
     {
         var report = project.Synchronization
             ?? throw new InvalidOperationException("Das Projekt ist noch nicht synchronisiert.");
-        var draft = project.Draft
-            ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf.");
+        // Work on a copy: the proposal is only adopted after it passed the validator.
+        var draft = ConcertDraftEngine.CloneDraft(project.Draft
+            ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf."));
 
         var totalFrames = report.EndFrame - report.StartFrame;
         if (totalFrames <= 0)
@@ -390,7 +391,6 @@ public static class SmartCutEngine
 
     private static void FinalizeSmartDraft(ProjectDocument project, DraftDocument draft, SyncReport report)
     {
-        ConcertDraftEngine.ValidateTimeline(draft, report);
         var keep = ConcertDraftEngine.KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame);
         draft.Audio = ConcertDraftEngine.Inside(ConcertDraftEngine.BuildMasterAudio(report), keep);
         draft.Warnings = [
@@ -399,6 +399,8 @@ public static class SmartCutEngine
         ];
         draft.Preview = null;
         draft.Digest = ConcertDraftEngine.ComputeDraftDigest(draft);
+        ConcertDraftValidator.Validate(project, draft);
+        project.Draft = draft;
         project.ExportApproval = null;
     }
 

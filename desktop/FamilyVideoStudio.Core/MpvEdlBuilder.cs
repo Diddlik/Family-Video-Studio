@@ -29,6 +29,7 @@ public static class MpvEdlBuilder
             ?? throw new InvalidOperationException("Das Projekt hat keine Synchronisation.");
         var draft = project.Draft
             ?? throw new InvalidOperationException("Das Projekt hat keinen Schnittentwurf.");
+        ConcertDraftValidator.Validate(project, draft);
 
         var videoClips = skipCuts ? draft.Video : ConcertDraftEngine.UncutVideo(project);
         var audioClips = skipCuts ? draft.Audio : ConcertDraftEngine.BuildMasterAudio(report);

@@ -84,7 +84,7 @@ public sealed class ConcertCoreTests : IDisposable
 
         var draft = new DraftDocument
         {
-            SyncDigest = "deadbeef",
+            SyncDigest = ConcertDraftEngine.ComputeSyncDigest(doc.Synchronization),
             Direction = new DirectionSpec { ShotFrames = 50, Preferred = [rec1, rec2] },
             Sections = [new SectionSpan { StartFrame = 0, EndFrame = 150, Kind = "protected" }],
             Cuts = [],
@@ -94,6 +94,13 @@ public sealed class ConcertCoreTests : IDisposable
         draft.Digest = ConcertDraftEngine.ComputeDraftDigest(draft);
         doc.Draft = draft;
         return doc;
+    }
+
+    // Tests that extend the sync report afterwards must refresh both digests, as a real re-sync would.
+    private static void ResealAfterSyncChange(ProjectDocument project)
+    {
+        project.Draft!.SyncDigest = ConcertDraftEngine.ComputeSyncDigest(project.Synchronization!);
+        project.Draft.Digest = ConcertDraftEngine.ComputeDraftDigest(project.Draft);
     }
 
     [Fact]
@@ -189,6 +196,7 @@ public sealed class ConcertCoreTests : IDisposable
         project.Draft!.Sections = [new SectionSpan { StartFrame = 0, EndFrame = 750, Kind = "protected" }];
         project.Draft.Video = ConcertDraftEngine.PlanVideo(project, project.Draft.Direction);
         project.Draft.Audio = ConcertDraftEngine.BuildMasterAudio(project.Synchronization);
+        ResealAfterSyncChange(project);
 
         var bins = Enumerable.Range(0, 150)
             .Select(i => new AudioBin(i * 5, (i + 1) * 5, 0.7, i % 25 == 0 ? 0.9 : 0.1, 0.2))
@@ -240,6 +248,7 @@ public sealed class ConcertCoreTests : IDisposable
         project.Draft!.Sections = [new SectionSpan { StartFrame = 0, EndFrame = totalFrames, Kind = "protected" }];
         project.Draft.Video = ConcertDraftEngine.PlanVideo(project, project.Draft.Direction);
         project.Draft.Audio = ConcertDraftEngine.BuildMasterAudio(project.Synchronization);
+        ResealAfterSyncChange(project);
 
         // Explicitly protect [100..250) as music.
         ConcertDraftEngine.LabelSection(project, 100, 250, "music");
@@ -637,6 +646,7 @@ public sealed class ConcertCoreTests : IDisposable
         project.Draft!.Sections = [new SectionSpan { StartFrame = 0, EndFrame = 300, Kind = "protected" }];
         project.Draft.Video = ConcertDraftEngine.PlanVideo(project, project.Draft.Direction);
         project.Draft.Audio = ConcertDraftEngine.BuildMasterAudio(project.Synchronization);
+        ResealAfterSyncChange(project);
 
         var signal = await MediaSignalAnalyzer.AnalyzeAsync(project);
 

@@ -21,7 +21,7 @@ public static class ConcertExporter
         var draft = project.Draft
             ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf.");
 
-        ConcertDraftEngine.ValidateTimeline(draft, report);
+        ConcertDraftValidator.Validate(project, draft);
 
         if (draft.Warnings.Count > 0 && !allowIncomplete)
             throw new InvalidOperationException("Der Standardexport ist wegen Quelllücken gesperrt. Aktiviere den unvollständigen Export, wenn die Lücken gewollt sind.");

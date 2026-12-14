@@ -455,6 +455,13 @@ public static class ConcertDraftEngine
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
+    /// <summary>Deep copy, so that engines can build a proposal without touching the adopted draft.</summary>
+    public static DraftDocument CloneDraft(DraftDocument draft) =>
+        JsonSerializer.Deserialize<DraftDocument>(JsonSerializer.Serialize(draft))!;
+
+    public static string ComputeSyncDigest(SyncReport report) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(report)))).ToLowerInvariant();
+
     private static void ApplyCutInternal(DraftDocument draft, SyncReport report, int first, int last, string kind)
     {
         if (!TrimmableKinds.Contains(kind))

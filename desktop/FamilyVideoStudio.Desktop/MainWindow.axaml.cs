@@ -317,7 +317,18 @@ public partial class MainWindow : Window
             (blackPath, silencePath) = MpvEdlBuilder.EnsureGapPlaceholders(placeholderDir, _project.Synchronization.Fps);
         }
 
-        _activeEdl = MpvEdlBuilder.Build(_project, _skipCuts, blackPath, silencePath);
+        try
+        {
+            _activeEdl = MpvEdlBuilder.Build(_project, _skipCuts, blackPath, silencePath);
+        }
+        catch (ConcertDraftValidationException ex)
+        {
+            _activeEdl = null;
+            _mpv.Pause();
+            MonitorHudText.Text = "Vorschau gesperrt: Schnittentwurf ungültig.";
+            Announce($"Vorschau gesperrt, der Schnittentwurf ist ungültig: {ex.Message}", isError: true);
+            return;
+        }
         var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var videoPath = Path.Combine(_edlDir!, $"{_project.Id}_video.edl");
         var audioPath = Path.Combine(_edlDir!, $"{_project.Id}_audio.edl");
@@ -1089,6 +1100,12 @@ public partial class MainWindow : Window
         {
             ConcertDraftEngine.RestoreSnapshot(_project, snapshot);
             Announce("Analyse abgebrochen.");
+        }
+        catch (ConcertDraftValidationException ex)
+        {
+            // The engines adopt a proposal only after validation, so the current draft is untouched.
+            var source = wantsAi ? "KI-Vorschlag" : "Smart-Schnitt-Vorschlag";
+            Announce($"{source} abgelehnt und nicht übernommen: {ex.Message}", isError: true);
         }
         catch (Exception ex)
         {
