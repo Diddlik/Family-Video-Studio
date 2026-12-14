@@ -306,29 +306,149 @@ public static class ConcertDraftEngine
         FinalizeDraft(project, draft, report);
     }
 
+    /// <summary>Swaps the camera of the shot under <paramref name="frame"/> (see <see cref="ShotAt"/>).</summary>
     public static void ReplaceClipAtFrame(ProjectDocument project, int frame, string targetRecordingId)
+    {
+        var (start, end) = ShotAt(project, frame)
+            ?? throw new InvalidOperationException("An dieser Stelle gibt es keinen aktiven Clip.");
+        ReplaceRange(project, start, end, targetRecordingId);
+    }
+
+    /// <summary>
+    /// Live cut as in a multicam edit: from <paramref name="frame"/> to the end of the shot under it, the picture
+    /// comes from <paramref name="targetRecordingId"/>.
+    /// </summary>
+    public static void SwitchCameraFrom(ProjectDocument project, int frame, string targetRecordingId)
+    {
+        var (_, end) = ShotAt(project, frame)
+            ?? throw new InvalidOperationException("An dieser Stelle gibt es keinen aktiven Clip.");
+        ReplaceRange(project, frame, end, targetRecordingId);
+    }
+
+    /// <summary>
+    /// The shot under <paramref name="frame"/>: the picture clip there, extended over neighbouring clips of the same
+    /// recording that only continue it in another source file. A split made by the user (same file on both sides)
+    /// ends the shot. Null when the frame has no picture (cut away or outside the concert).
+    /// </summary>
+    public static (int Start, int End)? ShotAt(ProjectDocument project, int frame)
+    {
+        var video = project.Draft?.Video;
+        if (video is null) return null;
+        var index = video.FindIndex(c => frame >= c.StartFrame && frame < c.EndFrame);
+        if (index < 0) return null;
+        var (first, last) = (index, index);
+        while (first > 0 && ContinuesInNextFile(video[first - 1], video[first])) first--;
+        while (last + 1 < video.Count && ContinuesInNextFile(video[last], video[last + 1])) last++;
+        return (video[first].StartFrame, video[last].EndFrame);
+    }
+
+    private static bool ContinuesInNextFile(MediaSpan left, MediaSpan right) =>
+        left.EndFrame == right.StartFrame
+        && left.Recording is not null
+        && left.Recording == right.Recording
+        && left.SourceIndex != right.SourceIndex;
+
+    /// <summary>
+    /// Splits the picture clip under <paramref name="frame"/> into two clips at that frame, so that each part can get
+    /// its own camera. Nothing changes when the frame already is a clip boundary.
+    /// </summary>
+    public static void SplitClipAt(ProjectDocument project, int frame)
     {
         var report = RequireTimeline(project);
         var draft = RequireDraft(project);
-        var clip = draft.Video.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame)
-            ?? throw new InvalidOperationException("An dieser Stelle gibt es keinen aktiven Clip.");
-        if (clip.Recording == targetRecordingId)
+        var index = draft.Video.FindIndex(c => frame >= c.StartFrame && frame < c.EndFrame);
+        if (index < 0)
+            throw new InvalidOperationException("An dieser Stelle gibt es keinen aktiven Clip.");
+        var clip = draft.Video[index];
+        if (clip.StartFrame == frame)
             return;
-        if (!report.Recordings.TryGetValue(targetRecordingId, out var sources))
-            throw new InvalidOperationException("Unbekannte Aufnahme.");
-        var match = sources.FirstOrDefault(s =>
-            SyncStatus.IsSafe(s.Status)
-            && s.Video is not null
-            && s.Video.StartFrame <= clip.StartFrame
-            && s.Video.EndFrame >= clip.EndFrame);
-        if (match is null)
-            throw new InvalidOperationException("Diese Aufnahme deckt die gesamte Einstellung nicht sicher synchronisiert ab.");
-
-        clip.Recording = targetRecordingId;
-        clip.SourceIndex = match.SourceIndex;
-        clip.StreamIndex = match.Video!.StreamIndex;
-        draft.Video = CompactVideo(draft.Video);
+        var right = clip.Clone();
+        right.StartFrame = frame;
+        clip.EndFrame = frame;
+        draft.Video.Insert(index + 1, right);
         FinalizeDraft(project, draft, report);
+    }
+
+    /// <summary>
+    /// Why <paramref name="recordingId"/> cannot show the picture in <paramref name="startFrame"/>–<paramref name="endFrame"/>,
+    /// naming the time span; null when it can. Only the parts of the range that are not cut away count.
+    /// </summary>
+    public static string? DescribeCoverageProblem(ProjectDocument project, int startFrame, int endFrame, string recordingId)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        return PlanRange(project, report, draft, startFrame, endFrame, recordingId).Problem;
+    }
+
+    /// <summary>
+    /// Shows <paramref name="targetRecordingId"/> in the not cut away parts of <paramref name="startFrame"/>–<paramref name="endFrame"/>.
+    /// The range is spread over the recording's source files. A real gap in its coverage or an uncertain
+    /// synchronization rejects the swap with the time span; then nothing changes. The master audio is not touched.
+    /// </summary>
+    public static void ReplaceRange(ProjectDocument project, int startFrame, int endFrame, string targetRecordingId)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        CheckSpan(startFrame, endFrame, report);
+        var (pieces, problem) = PlanRange(project, report, draft, startFrame, endFrame, targetRecordingId);
+        if (problem is not null)
+            throw new InvalidOperationException(problem);
+        if (pieces.Count == 0)
+            throw new InvalidOperationException("Im gewählten Bereich ist kein Bild vorhanden, er ist vollständig gekürzt.");
+
+        var outside = new List<(int, int)>();
+        if (report.StartFrame < startFrame) outside.Add((report.StartFrame, startFrame));
+        if (endFrame < report.EndFrame) outside.Add((endFrame, report.EndFrame));
+        // Clips outside the range keep their boundaries, so splits made by the user survive.
+        var updated = Inside(draft.Video, outside).Concat(CompactVideo(pieces)).OrderBy(c => c.StartFrame).ToList();
+        if (updated.Select(Key).SequenceEqual(draft.Video.Select(Key)))
+            return;
+        draft.Video = updated;
+        FinalizeDraft(project, draft, report);
+
+        static (int, int, string?, int?, int?) Key(MediaSpan c) => (c.StartFrame, c.EndFrame, c.Recording, c.SourceIndex, c.StreamIndex);
+    }
+
+    private static (List<MediaSpan> Pieces, string? Problem) PlanRange(
+        ProjectDocument project, SyncReport report, DraftDocument draft, int startFrame, int endFrame, string recordingId)
+    {
+        if (!report.Recordings.TryGetValue(recordingId, out var sources))
+            throw new InvalidOperationException("Unbekannte Aufnahme.");
+        var name = project.Recordings.FirstOrDefault(r => r.Id == recordingId)?.Name ?? recordingId;
+        var safe = sources.Where(s => SyncStatus.IsSafe(s.Status) && s.Video is not null).ToList();
+        var uncertain = sources.Where(s => !SyncStatus.IsSafe(s.Status) && s.Video is not null).ToList();
+
+        var pieces = new List<MediaSpan>();
+        foreach (var part in Inside(draft.Video, [(startFrame, endFrame)]))
+        {
+            var pos = part.StartFrame;
+            while (pos < part.EndFrame)
+            {
+                var source = safe
+                    .Where(s => s.Video!.StartFrame <= pos && pos < s.Video.EndFrame)
+                    .OrderByDescending(s => s.Video!.EndFrame)
+                    .ThenBy(s => s.SourceIndex)
+                    .FirstOrDefault();
+                if (source is null)
+                {
+                    var resume = safe.Select(s => s.Video!.StartFrame).Where(f => f > pos).DefaultIfEmpty(part.EndFrame).Min();
+                    var until = Math.Min(resume, part.EndFrame);
+                    var span = TimeFormat.SecondsSpan(pos, until, report.Fps);
+                    var unsure = uncertain.Any(s => s.Video!.StartFrame < until && pos < s.Video.EndFrame);
+                    return (pieces, unsure
+                        ? $"Die Synchronisation von „{name}“ ist bei {span} unsicher. Prüfe sie zuerst im Bereich Synchronisation."
+                        : $"„{name}“ hat bei {span} kein Bild. Wähle dort eine andere Kamera.");
+                }
+                var end = Math.Min(part.EndFrame, source.Video!.EndFrame);
+                pieces.Add(new MediaSpan
+                {
+                    StartFrame = pos, EndFrame = end,
+                    Recording = recordingId, SourceIndex = source.SourceIndex, StreamIndex = source.Video.StreamIndex,
+                });
+                pos = end;
+            }
+        }
+        return (pieces, null);
     }
 
     public static (int MinFrame, int MaxFrame)? GetCutBoundaryLimits(ProjectDocument project, int leftClipIndex)
