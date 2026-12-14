@@ -6,7 +6,7 @@ namespace FamilyVideoStudio.Core;
 public sealed class ConcertDraftValidationException : InvalidOperationException
 {
     public ConcertDraftValidationException(string reason, int? frame = null, int fps = 25)
-        : base(frame is { } f ? $"{reason} Zeitstelle: {FormatTime(f, fps)}." : reason)
+        : base(frame is { } f ? $"{reason} Zeitstelle: {TimeFormat.Clock(f, fps)}." : reason)
     {
         Reason = reason;
         Frame = frame;
@@ -16,15 +16,6 @@ public sealed class ConcertDraftValidationException : InvalidOperationException
 
     /// <summary>Frame on the concert timeline where the problem starts, or null for whole-draft problems.</summary>
     public int? Frame { get; }
-
-    private static string FormatTime(int frame, int fps)
-    {
-        var seconds = frame / (double)Math.Max(1, fps);
-        var sign = seconds < 0 ? "-" : "";
-        seconds = Math.Abs(seconds);
-        var minutes = (int)(seconds / 60);
-        return $"{sign}{minutes}:{seconds - minutes * 60:00.00}".Replace('.', ',');
-    }
 }
 
 /// <summary>
@@ -34,10 +25,10 @@ public sealed class ConcertDraftValidationException : InvalidOperationException
 /// </summary>
 public static class ConcertDraftValidator
 {
-    private const int Fps = 25;
-    private static readonly HashSet<string> SectionKinds = ["protected", "music", "announcement", "applause", "break"];
-    private static readonly HashSet<string> TrimmableKinds = ["announcement", "applause", "break"];
-    private static readonly HashSet<string> SafeSync = ["reference", "aligned", "manual"];
+    /// <summary>The only time base of concert projects (FPS in the predecessor).</summary>
+    public const int Fps = 25;
+    internal static readonly IReadOnlySet<string> SectionKinds = new HashSet<string>(["protected", "music", "announcement", "applause", "break"], StringComparer.Ordinal);
+    internal static readonly IReadOnlySet<string> TrimmableKinds = new HashSet<string>(["announcement", "applause", "break"], StringComparer.Ordinal);
 
     public const string LegacyProjectMessage = "Projekt aus älterer Version: bitte neu synchronisieren.";
 
@@ -70,7 +61,8 @@ public static class ConcertDraftValidator
             throw new ConcertDraftValidationException(LegacyProjectMessage);
     }
 
-    private static SyncReport RequireTimeline(ProjectDocument project)
+    /// <summary>The synchronization, if its timeline is complete and uses the known time base.</summary>
+    internal static SyncReport RequireTimeline(ProjectDocument project)
     {
         var report = project.Synchronization
             ?? throw new ConcertDraftValidationException("Berechne zuerst die Synchronisation.");
@@ -102,18 +94,19 @@ public static class ConcertDraftValidator
                 var current = SourceIdentity.TryRead(source.Path);
                 // Without a recorded identity the file cannot be checked. Only a source that was missing at
                 // synchronization time and is still missing may lack it, as in the predecessor.
-                if (source.Identity is null && (SafeSync.Contains(source.Status) || current is not null))
+                if (source.Identity is null && (SyncStatus.IsSafe(source.Status) || current is not null))
                     throw new ConcertDraftValidationException(LegacyProjectMessage);
                 if (source.Identity != current)
                     throw new ConcertDraftValidationException($"Quelldatei geändert oder nicht verfügbar. Synchronisiere erneut: {source.Path}");
-                if (SafeSync.Contains(source.Status))
+                if (SyncStatus.IsSafe(source.Status))
                     resolved[(recording, index)] = source;
             }
         }
         return resolved;
     }
 
-    private static List<(int Start, int End)> ValidateTimeline(DraftDocument draft, SyncReport report)
+    /// <summary>Sections cover the concert without gaps, cuts lie only over trimmable sections. Returns the kept intervals.</summary>
+    internal static List<(int Start, int End)> ValidateTimeline(DraftDocument draft, SyncReport report)
     {
         var pos = report.StartFrame;
         foreach (var section in draft.Sections)
@@ -289,7 +282,7 @@ public static class ConcertDraftValidator
             && track.StartFrame <= clip.StartFrame && clip.StartFrame < clip.EndFrame && clip.EndFrame <= track.EndFrame;
     }
 
-    private static void CheckSpan(int first, int last, SyncReport report)
+    internal static void CheckSpan(int first, int last, SyncReport report)
     {
         if (first < report.StartFrame || first >= last || last > report.EndFrame)
             throw new ConcertDraftValidationException("Wähle einen gültigen Zeitbereich innerhalb des Konzerts.", first);

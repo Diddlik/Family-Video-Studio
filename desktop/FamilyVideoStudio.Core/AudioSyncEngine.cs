@@ -10,7 +10,7 @@ public sealed record ResyncResult(bool DraftChanged, IReadOnlyList<string> Disca
 
 public static class AudioSyncEngine
 {
-    private const int Fps = 25;
+    private const int Fps = ConcertDraftValidator.Fps;
     private const int SampleRate = 8000;
     private const int HopSamples = 160; // 20 ms -> 50 Hz envelope
     private const double EnvelopeRate = SampleRate / (double)HopSamples; // 50.0 Hz
@@ -78,11 +78,6 @@ public static class AudioSyncEngine
 
         // 2. Pick master recording: the chosen preferred audio source, otherwise the suggestion
         //    (longest total readable duration with audio, fallback longest readable).
-        var settings = (project.SyncSettings ?? [])
-            .GroupBy(s => (s.Recording, s.Path))
-            .ToDictionary(g => g.Key, g => g.First());
-        SyncSetting? SettingFor(string recording, string path) => settings.GetValueOrDefault((recording, path));
-
         var suggestedId = project.Recordings
             .OrderByDescending(r => probed[r.Id].Where(p => p.Error is null && p.AudioStreamIndex.HasValue).Sum(p => p.Duration))
             .ThenByDescending(r => probed[r.Id].Where(p => p.Error is null).Sum(p => p.Duration))
@@ -106,16 +101,16 @@ public static class AudioSyncEngine
                 masterComplete = false;
                 masterReports.Add(new SyncSourceReport
                 {
-                    SourceIndex = i, Path = p.Path, Status = "uncertain", Reason = p.Error,
+                    SourceIndex = i, Path = p.Path, Status = SyncStatus.Uncertain, Reason = p.Error,
                 });
                 break;
             }
-            var (audioStream, audioError) = ResolveAudioStream(p, SettingFor(masterId, p.Path));
+            var (audioStream, audioError) = ResolveAudioStream(p, SettingFor(project, masterId, p.Path));
             masterReports.Add(new SyncSourceReport
             {
                 SourceIndex = i,
                 Path = p.Path,
-                Status = "reference",
+                Status = SyncStatus.Reference,
                 Duration = p.Duration,
                 OffsetSeconds = masterCursorSec,
                 Rate = 1.0,
@@ -147,11 +142,11 @@ public static class AudioSyncEngine
                     10 + otherDone / (double)otherTotal * 90.0, otherDone, otherTotal));
                 otherDone++;
 
-                var setting = SettingFor(rec.Id, p.Path);
+                var setting = SettingFor(project, rec.Id, p.Path);
                 var (audioStream, audioError) = p.Error is null ? ResolveAudioStream(p, setting) : (null, null);
                 var result = new SyncSourceReport
                 {
-                    SourceIndex = i, Path = p.Path, Status = "uncertain", Duration = p.Duration,
+                    SourceIndex = i, Path = p.Path, Status = SyncStatus.Uncertain, Duration = p.Duration,
                     AudioError = audioError, AudioStreams = p.Error is null ? AudioStreamsOf(p) : null,
                 };
                 list.Add(result);
@@ -172,7 +167,7 @@ public static class AudioSyncEngine
                         continue;
                     }
                     (offsetSec, rate) = ManualMapping(anchors);
-                    result.Status = "manual";
+                    result.Status = SyncStatus.Manual;
                     result.Anchors = anchors.Select(a => a.Clone()).ToList();
                 }
                 else
@@ -206,7 +201,7 @@ public static class AudioSyncEngine
                         continue;
                     }
                     (offsetSec, rate) = (alignment.OffsetSeconds, alignment.Rate);
-                    result.Status = "aligned";
+                    result.Status = SyncStatus.Aligned;
                     // The matched windows bound the audio evidence; replacement audio is only offered between them.
                     result.Anchors = [.. new[] { alignment.EvidenceStart, alignment.EvidenceEnd }.Select(local => new SyncAnchor
                     {
@@ -324,7 +319,8 @@ public static class AudioSyncEngine
         project.Master = recordingId;
     }
 
-    private static SyncSetting? SettingFor(ProjectDocument project, string recordingId, string path) =>
+    /// <summary>The sync settings of one source file, or null.</summary>
+    public static SyncSetting? SettingFor(ProjectDocument project, string recordingId, string path) =>
         project.SyncSettings?.FirstOrDefault(s => s.Recording == recordingId && s.Path == path);
 
     private static void UpdateSetting(ProjectDocument project, string recordingId, string path, Action<SyncSetting> update)
@@ -416,9 +412,9 @@ public static class AudioSyncEngine
                     clip.Kind = "reference";
                     segments.Add(clip);
                 }
-                else if (src.Status is "manual" or "aligned")
+                else if (SyncStatus.IsSafe(src.Status))
                 {
-                    if (src.Status == "aligned")
+                    if (src.Status == SyncStatus.Aligned)
                     {
                         // Automatic evidence must bracket the proposed replacement (project_sync.py master_audio_plan).
                         if (src.Anchors is not { Count: > 0 } anchors) continue;
@@ -518,7 +514,7 @@ public static class AudioSyncEngine
     public static string? DescribeUncertainSources(SyncReport report, string recordingId)
     {
         var lines = (report.Recordings.GetValueOrDefault(recordingId) ?? [])
-            .Where(s => s.Status == "uncertain")
+            .Where(s => s.Status == SyncStatus.Uncertain)
             .Select(s => $"{Path.GetFileName(s.Path)}: {s.Reason ?? "Keine sichere Zuordnung."}")
             .ToList();
         return lines.Count == 0 ? null : "Unsicher zugeordnet:\n" + string.Join('\n', lines);

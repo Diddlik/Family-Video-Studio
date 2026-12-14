@@ -11,7 +11,6 @@ public sealed record SmartCutResult(
 
 public static class SmartCutEngine
 {
-    private static readonly HashSet<string> SafeSync = ["reference", "aligned", "manual"];
 
     public static SmartCutResult Apply(
         ProjectDocument project,
@@ -349,7 +348,7 @@ public static class SmartCutEngine
         {
             foreach (var src in sources)
             {
-                if (SafeSync.Contains(src.Status) && src.Video is not null)
+                if (SyncStatus.IsSafe(src.Status) && src.Video is not null)
                 {
                     tracks.Add(new SafeVideoTrack(recId, src.SourceIndex, src.Video.StreamIndex,
                         src.Video.StartFrame, src.Video.EndFrame));

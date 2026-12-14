@@ -205,8 +205,7 @@ public static class MediaSignalAnalyzer
         if (!report.Recordings.TryGetValue(recordingId, out var sources))
             return samples;
 
-        var safe = new HashSet<string>(["reference", "aligned", "manual"]);
-        var eligible = sources.Where(s => safe.Contains(s.Status) && s.Video is not null && File.Exists(s.Path)).ToList();
+        var eligible = sources.Where(s => SyncStatus.IsSafe(s.Status) && s.Video is not null && File.Exists(s.Path)).ToList();
         var totalRecSec = Math.Max(0.1, eligible.Sum(s => Math.Max(0.0, s.Duration)));
         var doneRecSec = 0.0;
         progress?.Report(new AnalysisProgress(stepIndex, totalSteps, recordingName, 0, 0, totalRecSec));

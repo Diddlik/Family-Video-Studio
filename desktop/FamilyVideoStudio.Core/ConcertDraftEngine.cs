@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -15,9 +14,8 @@ public static class ConcertDraftEngine
     public const int BrightnessMin = -50;
     public const int BrightnessMax = 100;
 
-    private static readonly HashSet<string> SectionKinds = ["protected", "music", "announcement", "applause", "break"];
-    private static readonly HashSet<string> TrimmableKinds = ["announcement", "applause", "break"];
-    private static readonly HashSet<string> SafeSync = ["reference", "aligned", "manual"];
+    private static IReadOnlySet<string> SectionKinds => ConcertDraftValidator.SectionKinds;
+    private static IReadOnlySet<string> TrimmableKinds => ConcertDraftValidator.TrimmableKinds;
 
     public static DraftSnapshot CaptureSnapshot(DraftDocument draft) =>
         new(
@@ -159,7 +157,7 @@ public static class ConcertDraftEngine
         {
             foreach (var src in sources)
             {
-                if (SafeSync.Contains(src.Status) && src.Video is not null)
+                if (SyncStatus.IsSafe(src.Status) && src.Video is not null)
                 {
                     videoTracks.Add((recId, src.SourceIndex, src.Video.StreamIndex, src.Video.StartFrame, src.Video.EndFrame));
                 }
@@ -319,7 +317,7 @@ public static class ConcertDraftEngine
         if (!report.Recordings.TryGetValue(targetRecordingId, out var sources))
             throw new InvalidOperationException("Unbekannte Aufnahme.");
         var match = sources.FirstOrDefault(s =>
-            SafeSync.Contains(s.Status)
+            SyncStatus.IsSafe(s.Status)
             && s.Video is not null
             && s.Video.StartFrame <= clip.StartFrame
             && s.Video.EndFrame >= clip.EndFrame);
@@ -412,34 +410,9 @@ public static class ConcertDraftEngine
         return normalized;
     }
 
-    public static void ValidateTimeline(DraftDocument draft, SyncReport report)
-    {
-        var pos = report.StartFrame;
-        foreach (var sec in draft.Sections)
-        {
-            CheckSpan(sec.StartFrame, sec.EndFrame, report);
-            if (sec.StartFrame != pos || !SectionKinds.Contains(sec.Kind))
-                throw new InvalidOperationException("Die Abschnittsmarkierungen müssen das Konzert lückenlos erfassen.");
-            pos = sec.EndFrame;
-        }
-        if (pos != report.EndFrame)
-            throw new InvalidOperationException("Die Abschnittsmarkierungen müssen die volle Konzertdauer erfassen.");
-
-        var cutPos = report.StartFrame;
-        foreach (var cut in draft.Cuts)
-        {
-            CheckSpan(cut.StartFrame, cut.EndFrame, report);
-            var trimmable = draft.Sections
-                .Where(s => TrimmableKinds.Contains(s.Kind))
-                .Sum(s => Math.Max(0, Math.Min(cut.EndFrame, s.EndFrame) - Math.Max(cut.StartFrame, s.StartFrame)));
-            if (cut.StartFrame < cutPos || trimmable != cut.EndFrame - cut.StartFrame)
-                throw new InvalidOperationException("Nur als Ansage, Applaus oder Pause markierte Zeit darf gekürzt werden.");
-            cutPos = cut.EndFrame;
-        }
-        var keep = KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame);
-        if (keep.Count == 0)
-            throw new InvalidOperationException("Der Schnittentwurf muss mindestens einen Frame enthalten.");
-    }
+    /// <summary>Checks sections and cuts against the timeline; same rules as <see cref="ConcertDraftValidator"/>.</summary>
+    public static void ValidateTimeline(DraftDocument draft, SyncReport report) =>
+        ConcertDraftValidator.ValidateTimeline(draft, report);
 
     /// <summary>
     /// Approves the reviewed draft for export, bound to its digest. Any later draft change clears it.
@@ -455,14 +428,14 @@ public static class ConcertDraftEngine
         {
             var first = draft.Warnings.MinBy(w => w.StartFrame)!;
             throw new InvalidOperationException(
-                $"Quelllücke bei {FormatSpanSeconds(first, report.Fps)} im Original. Gib die geprüfte Fassung ausdrücklich als unvollständig frei.");
+                $"Quelllücke bei {TimeFormat.SecondsSpan(first.StartFrame, first.EndFrame, report.Fps)} im Original. Gib die geprüfte Fassung ausdrücklich als unvollständig frei.");
         }
         if (draft.Warnings.Count == 0 && incomplete)
             throw new InvalidOperationException("Die Schnittfassung hat keine Quelllücken. Gib sie als vollständig frei.");
         project.ExportApproval = new ExportApproval
         {
             Digest = draft.Digest,
-            Mode = incomplete ? "incomplete" : "complete",
+            Mode = ApprovalMode.For(incomplete),
         };
     }
 
@@ -493,16 +466,8 @@ public static class ConcertDraftEngine
         return draft.Warnings
             .OrderBy(w => w.StartFrame)
             .ThenBy(w => w.Kind, StringComparer.Ordinal)
-            .Select(w => $"{(w.Kind == "audio" ? "Ton" : "Bild")}: {FormatSpanSeconds(w, report.Fps)}")
+            .Select(w => $"{(w.Kind == "audio" ? "Ton" : "Bild")}: {TimeFormat.SecondsSpan(w.StartFrame, w.EndFrame, report.Fps)}")
             .ToList();
-    }
-
-    private static string FormatSpanSeconds(WarningSpan span, int fps)
-    {
-        var culture = CultureInfo.GetCultureInfo("de-DE");
-        var start = (span.StartFrame / (double)fps).ToString("0.00", culture);
-        var end = (span.EndFrame / (double)fps).ToString("0.00", culture);
-        return $"{start}–{end} s";
     }
 
     /// <summary>
@@ -758,7 +723,7 @@ public static class ConcertDraftEngine
         && project.Draft is { } draft
         && approval.Digest == draft.Digest
         && draft.Digest == ComputeDraftDigest(draft)
-        && approval.Mode == (draft.Warnings.Count > 0 ? "incomplete" : "complete");
+        && approval.Mode == ApprovalMode.For(draft.Warnings.Count > 0);
 
     private static List<WarningSpan> BuildWarnings(DraftDocument draft)
     {
@@ -772,15 +737,10 @@ public static class ConcertDraftEngine
         return warnings;
     }
 
-    private static SyncReport RequireTimeline(ProjectDocument project) =>
-        project.Synchronization ?? throw new InvalidOperationException("Das Projekt ist noch nicht synchronisiert.");
+    private static SyncReport RequireTimeline(ProjectDocument project) => ConcertDraftValidator.RequireTimeline(project);
 
     private static DraftDocument RequireDraft(ProjectDocument project) =>
         project.Draft ?? throw new InvalidOperationException("Das Projekt hat noch keinen Schnittentwurf.");
 
-    private static void CheckSpan(int first, int last, SyncReport report)
-    {
-        if (first < report.StartFrame || first >= last || last > report.EndFrame)
-            throw new InvalidOperationException("Wähle einen gültigen Zeitbereich innerhalb des Konzerts.");
-    }
+    private static void CheckSpan(int first, int last, SyncReport report) => ConcertDraftValidator.CheckSpan(first, last, report);
 }

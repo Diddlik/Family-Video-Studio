@@ -253,6 +253,30 @@ public sealed class ReviewFixTests : IDisposable
         ConcertDraftValidator.Validate(project);
     }
 
+    // ---- Models ----
+
+    [Fact]
+    public void MasterAudioSegmentClone_KeepsUnknownFields()
+    {
+        var segment = System.Text.Json.JsonSerializer.Deserialize<MasterAudioSegment>(
+            """{"start_frame": 1, "end_frame": 2, "kind": "replacement", "note": "aus Python"}""")!;
+
+        var clone = segment.Clone();
+
+        Assert.Equal("aus Python", clone.Extra!["note"].GetString());
+        Assert.NotSame(segment.Extra, clone.Extra);
+    }
+
+    [Fact]
+    public void SyncReport_FindsTheReportOfASourceFile()
+    {
+        var project = Project();
+
+        Assert.Equal(SyncStatus.Aligned, project.Synchronization!.FindSource(Rec2, project.Recordings[1].Sources[0])!.Status);
+        Assert.Null(project.Synchronization.FindSource(Rec2, "C:/fehlt.mov"));
+        Assert.Null(project.Synchronization.FindSource("unbekannt", project.Recordings[1].Sources[0]));
+    }
+
     // ---- helpers ----
 
     private async Task<(ProjectDocument Project, RecordingEntry Stage, RecordingEntry Side, string SidePath)> TwoCameraProjectAsync()

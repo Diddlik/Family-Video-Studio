@@ -104,6 +104,10 @@ public sealed class SyncReport
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
+
+    /// <summary>The report of one source file of a recording, or null if it is not part of this synchronization.</summary>
+    public SyncSourceReport? FindSource(string recordingId, string path) =>
+        Recordings.GetValueOrDefault(recordingId)?.FirstOrDefault(s => s.Path == path);
 }
 
 public sealed class SyncSourceReport
@@ -309,6 +313,7 @@ public sealed class MasterAudioSegment
         Kind = Kind,
         Id = Id,
         Gap = Gap,
+        Extra = Extra is null ? null : new Dictionary<string, JsonElement>(Extra),
     };
 }
 
@@ -434,7 +439,7 @@ public sealed class ExportApproval
     public string Digest { get; set; } = "";
 
     [JsonPropertyName("mode")]
-    public string Mode { get; set; } = "complete";
+    public string Mode { get; set; } = ApprovalMode.Complete;
 }
 
 public sealed class FinalExportInfo
@@ -443,7 +448,7 @@ public sealed class FinalExportInfo
     public string Digest { get; set; } = "";
 
     [JsonPropertyName("mode")]
-    public string Mode { get; set; } = "complete";
+    public string Mode { get; set; } = ApprovalMode.Complete;
 
     [JsonPropertyName("path")]
     public string Path { get; set; } = "";

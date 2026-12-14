@@ -13,7 +13,6 @@ public sealed record AiDirectorResult(
 
 public static class AiDirectorEngine
 {
-    private static readonly HashSet<string> SafeSync = ["reference", "aligned", "manual"];
 
     private sealed record CandidateSegment(
         int Id,
@@ -260,7 +259,7 @@ public static class AiDirectorEngine
                 {
                     if (!report.Recordings.TryGetValue(rec.Id, out var sources)) continue;
                     var covering = sources.FirstOrDefault(s =>
-                        SafeSync.Contains(s.Status) && s.Video is not null
+                        SyncStatus.IsSafe(s.Status) && s.Video is not null
                         && s.Video.StartFrame <= pos && s.Video.EndFrame >= cutEnd);
                     if (covering is null) continue;
                     var visual = AverageScore(analysis, rec.Id, pos, cutEnd);
@@ -272,7 +271,7 @@ public static class AiDirectorEngine
                 if (available.Count == 0)
                 {
                     var partialEnd = report.Recordings.Values.SelectMany(list => list)
-                        .Where(s => SafeSync.Contains(s.Status) && s.Video is not null && s.Video.StartFrame <= pos && s.Video.EndFrame > pos)
+                        .Where(s => SyncStatus.IsSafe(s.Status) && s.Video is not null && s.Video.StartFrame <= pos && s.Video.EndFrame > pos)
                         .Select(s => (int?)s.Video!.EndFrame)
                         .Max();
                     if (partialEnd.HasValue && partialEnd.Value > pos && partialEnd.Value < cutEnd)
@@ -282,7 +281,7 @@ public static class AiDirectorEngine
                         {
                             if (!report.Recordings.TryGetValue(rec.Id, out var sources)) continue;
                             var covering = sources.FirstOrDefault(s =>
-                                SafeSync.Contains(s.Status) && s.Video is not null
+                                SyncStatus.IsSafe(s.Status) && s.Video is not null
                                 && s.Video.StartFrame <= pos && s.Video.EndFrame >= cutEnd);
                             if (covering is null) continue;
                             var (label, name) = trackByRec[rec.Id];

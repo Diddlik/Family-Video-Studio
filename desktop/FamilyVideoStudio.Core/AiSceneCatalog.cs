@@ -73,7 +73,6 @@ public sealed class AiSceneEntry
 public static class AiSceneCatalogBuilder
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-    private static readonly HashSet<string> SafeSync = ["reference", "aligned", "manual"];
 
     public static string CatalogPath(string projectsDirectory, string projectId) =>
         Path.Combine(projectsDirectory, $"{projectId}.ai-catalog.json");
@@ -307,7 +306,7 @@ public static class AiSceneCatalogBuilder
         var report = project.Synchronization!;
         if (!report.Recordings.TryGetValue(recordingId, out var sources))
             return [];
-        var valid = sources.Where(s => SafeSync.Contains(s.Status) && s.Video is not null).ToList();
+        var valid = sources.Where(s => SyncStatus.IsSafe(s.Status) && s.Video is not null).ToList();
         if (valid.Count == 0) return [];
 
         var results = new List<byte[]>();
@@ -337,13 +336,13 @@ public static class AiSceneCatalogBuilder
             if (!report.Recordings.TryGetValue(rec.Id, out var sources)) continue;
             var bestFrame = SceneDetector.PickBestFrame(analysis, rec.Id, startFrame, endFrame);
             var match = sources.FirstOrDefault(s =>
-                SafeSync.Contains(s.Status) && s.Video is not null
+                SyncStatus.IsSafe(s.Status) && s.Video is not null
                 && s.Video.StartFrame <= bestFrame && bestFrame < s.Video.EndFrame);
             if (match is null)
             {
                 var mid = (startFrame + endFrame) / 2;
                 match = sources.FirstOrDefault(s =>
-                    SafeSync.Contains(s.Status) && s.Video is not null
+                    SyncStatus.IsSafe(s.Status) && s.Video is not null
                     && s.Video.StartFrame <= mid && mid < s.Video.EndFrame);
                 bestFrame = mid;
             }
