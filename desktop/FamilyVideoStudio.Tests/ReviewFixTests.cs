@@ -154,15 +154,17 @@ public sealed class ReviewFixTests : IDisposable
     public async Task AlignedSource_OffersReplacementOnlyBetweenItsAudioAnchors()
     {
         var wav = Path.Combine(_tempDir, "konzert.wav");
-        WriteModulatedWav(wav, seconds: 30, sampleRate: 8000, seed: 23);
-        var stage1 = Path.Combine(_tempDir, "Bühne 1.mov");
-        var stage2 = Path.Combine(_tempDir, "Bühne 2.mov");
+        WriteModulatedWav(wav, seconds: 40, sampleRate: 8000, seed: 23);
+        var stage = Enumerable.Range(1, 4).Select(i => Path.Combine(_tempDir, $"Bühne {i}.mov")).ToArray();
         var side = Path.Combine(_tempDir, "Seite.mov");
-        RunFfmpeg(["-f", "lavfi", "-i", "color=red:s=64x48:r=25", "-i", wav, "-t", "26", "-c:v", "mpeg4", "-c:a", "pcm_s16le", stage1]);
-        // The second stage file has no sound: the preferred audio source has a gap from 26 s to 30 s.
-        RunFfmpeg(["-f", "lavfi", "-i", "color=red:s=64x48:r=25", "-t", "4", "-c:v", "mpeg4", stage2]);
-        RunFfmpeg(["-f", "lavfi", "-i", "color=blue:s=64x48:r=25", "-i", wav, "-t", "30", "-c:v", "mpeg4", "-c:a", "pcm_s16le", side]);
-        var project = await AudioSyncEngine.CreateAndSynchronizeAsync("Anker", "konzert", [("Bühne", [stage1, stage2]), ("Seite", [side])]);
+        // The preferred audio source has sound from 0 s to 20 s and from 24 s to 34 s; the second and fourth
+        // stage files have no sound, so there are gaps from 20 s to 24 s and from 34 s to 40 s.
+        RunFfmpeg(["-f", "lavfi", "-i", "color=red:s=64x48:r=25", "-i", wav, "-t", "20", "-c:v", "mpeg4", "-c:a", "pcm_s16le", stage[0]]);
+        RunFfmpeg(["-f", "lavfi", "-i", "color=red:s=64x48:r=25", "-t", "4", "-c:v", "mpeg4", stage[1]]);
+        RunFfmpeg(["-f", "lavfi", "-i", "color=red:s=64x48:r=25", "-ss", "24", "-i", wav, "-t", "10", "-c:v", "mpeg4", "-c:a", "pcm_s16le", stage[2]]);
+        RunFfmpeg(["-f", "lavfi", "-i", "color=red:s=64x48:r=25", "-t", "6", "-c:v", "mpeg4", stage[3]]);
+        RunFfmpeg(["-f", "lavfi", "-i", "color=blue:s=64x48:r=25", "-i", wav, "-t", "40", "-c:v", "mpeg4", "-c:a", "pcm_s16le", side]);
+        var project = await AudioSyncEngine.CreateAndSynchronizeAsync("Anker", "konzert", [("Bühne", [.. stage]), ("Seite", [side])]);
         AudioSyncEngine.SetMaster(project, project.Recordings[0].Id);
         await AudioSyncEngine.SynchronizeProjectAsync(project);
 
@@ -171,11 +173,12 @@ public sealed class ReviewFixTests : IDisposable
         Assert.Equal(SyncStatus.Aligned, sideSource.Status);
         var anchors = sideSource.Anchors!;
         Assert.True(anchors.Count >= 2);
-        // The audio evidence (central 25 s window) ends near 27.5 s, the side camera's sound runs until 30 s.
-        Assert.InRange(anchors[^1].ProjectSeconds, 27.3, 27.7);
+        // Only 3 s anchors that lie within the stage sound match; the last one ends before 34 s,
+        // while the side camera's sound runs until 40 s.
+        Assert.InRange(anchors[^1].ProjectSeconds, 25.5, 32.5);
         var lastAnchorFrame = (int)Math.Floor(anchors[^1].ProjectSeconds * 25 + 1e-5);
 
-        Assert.Equal(750, report.MasterAudio.Gaps[^1].EndFrame);
+        Assert.Equal(1000, report.MasterAudio.Gaps[^1].EndFrame);
         Assert.Empty(report.MasterAudio.Gaps[^1].Candidates);
         var candidates = report.MasterAudio.Gaps.SelectMany(g => g.Candidates).ToList();
         Assert.NotEmpty(candidates);

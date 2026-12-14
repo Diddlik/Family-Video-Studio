@@ -26,9 +26,9 @@ Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgeset
 - [18 · Python-Vorläufer entfernen](issues/18-python-entfernen.md)
 - [12 · Kameraperspektive auf der Zeitleiste schnell tauschen](issues/12-kamerawechsel-zeitleiste.md)
 - [13 · Zeitleiste: Bedienung und Leistung](issues/13-zeitleiste-ui-ux.md)
+- [19 · Audio-Synchronisation auf das Niveau des Python-Vorläufers bringen](issues/19-audio-sync-qualitaet.md)
 
 ## Offen, nach Priorität
 
-- [19 · Audio-Synchronisation auf das Niveau des Python-Vorläufers bringen](issues/19-audio-sync-qualitaet.md)
 - [11 · KI-Szenenerkennung als Grundlage für den automatischen Schnitt](issues/11-ki-szenenerkennung.md)
 - [14 · Regie-Prompts als Vorlage speichern und Verlauf](issues/14-prompt-vorlagen-verlauf.md)

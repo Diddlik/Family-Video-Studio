@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,9 +10,6 @@ public sealed record ResyncResult(bool DraftChanged, IReadOnlyList<string> Disca
 public static class AudioSyncEngine
 {
     private const int Fps = ConcertDraftValidator.Fps;
-    private const int SampleRate = 8000;
-    private const int HopSamples = 160; // 20 ms -> 50 Hz envelope
-    private const double EnvelopeRate = SampleRate / (double)HopSamples; // 50.0 Hz
     private const double FrameSlack = 0.00001; // as FRAME_SLACK in the predecessor
 
     public static async Task<ProjectDocument> CreateAndSynchronizeAsync(
@@ -126,9 +122,9 @@ public static class AudioSyncEngine
         var minFrame = 0;
         var maxFrame = Math.Max(1, (int)Math.Round(masterCursorSec * Fps));
 
-        // 4. Place additional cameras: manual sync points win, otherwise audio envelope cross-correlation.
+        // 4. Place additional cameras: manual sync points win, otherwise audio anchors in frequency band levels.
         var otherRecordings = project.Recordings.Where(r => r.Id != masterId).ToList();
-        double[]? masterEnvelope = null;
+        List<AudioBandMatcher.Reference>? masterReferences = null;
         var otherTotal = Math.Max(1, otherRecordings.Sum(r => probed[r.Id].Count));
         var otherDone = 0;
         foreach (var rec in otherRecordings)
@@ -182,32 +178,32 @@ public static class AudioSyncEngine
                         result.Reason = "Die bevorzugte Tonquelle hat keine lesbare Zeitbasis.";
                         continue;
                     }
-                    if (masterEnvelope is null)
+                    if (masterReferences is null)
                     {
-                        progress?.Report(new AnalysisProgress(2, 2, "Master-Ton-Hüllkurve", 5, 0, masterCursorSec));
-                        masterEnvelope = await BuildConcatenatedEnvelopeAsync(masterReports, masterCursorSec, ct);
+                        progress?.Report(new AnalysisProgress(2, 2, "Master-Ton analysieren", 5, 0, masterCursorSec));
+                        masterReferences = await BuildReferencesAsync(masterReports, ct);
                     }
-                    if (masterEnvelope.Length < 50)
+                    if (masterReferences.Count == 0)
                     {
                         result.Reason = "Keine Tonspur für automatische Synchronisation vorhanden.";
                         continue;
                     }
-                    var srcEnv = await ExtractEnvelopeAsync(p.Path, audioStream.Value, ct);
-                    var alignment = AlignWithEvidence(masterEnvelope, srcEnv);
-                    result.OffsetSeconds = alignment.OffsetSeconds;
-                    if (!alignment.Matched)
+                    var levels = AudioBandMatcher.Levels(await AudioBandMatcher.ReadAudioAsync(p.Path, audioStream.Value, ct));
+                    var mapping = AudioBandMatcher.Align(levels, masterReferences);
+                    result.OffsetSeconds = mapping.Offset;
+                    if (!mapping.Matched)
                     {
-                        result.Reason = $"Keine eindeutige gemeinsame Tonstelle gefunden (Korrelation {alignment.Confidence:0.00}).";
+                        result.Reason = mapping.Reason;
                         continue;
                     }
-                    (offsetSec, rate) = (alignment.OffsetSeconds, alignment.Rate);
+                    (offsetSec, rate) = (mapping.Offset, mapping.Rate);
                     result.Status = SyncStatus.Aligned;
-                    // The matched windows bound the audio evidence; replacement audio is only offered between them.
-                    result.Anchors = [.. new[] { alignment.EvidenceStart, alignment.EvidenceEnd }.Select(local => new SyncAnchor
+                    // The agreeing anchors bound the audio evidence; replacement audio is only offered between them.
+                    result.Anchors = [.. mapping.Anchors.Select(anchor => new SyncAnchor
                     {
-                        SourceSeconds = Math.Round(local, 6),
-                        ProjectSeconds = Math.Round(offsetSec + rate * local, 6),
-                        Correlation = Math.Round(alignment.Confidence, 3),
+                        SourceSeconds = Math.Round(anchor.Local, 6),
+                        ProjectSeconds = Math.Round(anchor.Project, 6),
+                        Correlation = Math.Round(anchor.Score, 3),
                     })];
                 }
 
@@ -552,206 +548,18 @@ public static class AudioSyncEngine
     private static string ShortHash(string text) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32].ToLowerInvariant();
 
-    public static (bool Matched, double OffsetSeconds, double Rate, double Confidence) AlignEnvelope(
-        double[] masterEnv, double[] sourceEnv)
+    /// <summary>One correlation reference per readable file of the preferred audio source, at its place in project time.</summary>
+    private static async Task<List<AudioBandMatcher.Reference>> BuildReferencesAsync(
+        List<SyncSourceReport> masterReports, CancellationToken ct)
     {
-        var result = AlignWithEvidence(masterEnv, sourceEnv);
-        return (result.Matched, result.OffsetSeconds, result.Rate, result.Confidence);
-    }
-
-    private sealed record Alignment(bool Matched, double OffsetSeconds, double Rate, double Confidence, double EvidenceStart = 0, double EvidenceEnd = 0);
-
-    /// <summary>Like <see cref="AlignEnvelope"/>, plus the span in source seconds whose audio windows matched.</summary>
-    private static Alignment AlignWithEvidence(double[] masterEnv, double[] sourceEnv)
-    {
-        if (masterEnv.Length < 40 || sourceEnv.Length < 40)
-            return new(false, 0.0, 1.0, 0.0);
-
-        // Pick a central anchor window (up to 25 s) from source to find coarse offset quickly!
-        var anchorLen = Math.Min(sourceEnv.Length, (int)(25 * EnvelopeRate));
-        var anchorStart = (sourceEnv.Length - anchorLen) / 2;
-
-        // Coarse search at 5-bin (100 ms) stride across the full master timeline.
-        var minLag = -anchorStart;
-        var maxLag = masterEnv.Length - (anchorStart + anchorLen);
-        if (maxLag < minLag)
-            return new(false, 0.0, 1.0, 0.0);
-
-        var bestLag = 0;
-        var bestCorr = -1.0;
-        var secondCorr = -1.0;
-        var coarseScores = new List<(int Lag, double Corr)>();
-
-        for (var lag = minLag; lag <= maxLag; lag += 5)
-        {
-            var corr = NormalizedCorrelation(masterEnv, sourceEnv, anchorStart, anchorLen, lag);
-            coarseScores.Add((lag, corr));
-            if (corr > bestCorr)
-            {
-                bestCorr = corr;
-                bestLag = lag;
-            }
-        }
-
-        // Refine at 1-bin (20 ms) resolution around bestLag.
-        var refinedLag = bestLag;
-        var refinedCorr = bestCorr;
-        for (var lag = Math.Max(minLag, bestLag - 6); lag <= Math.Min(maxLag, bestLag + 6); lag++)
-        {
-            var corr = NormalizedCorrelation(masterEnv, sourceEnv, anchorStart, anchorLen, lag);
-            if (corr > refinedCorr)
-            {
-                refinedCorr = corr;
-                refinedLag = lag;
-            }
-        }
-
-        // Find strongest runner-up far (> 1 s = 50 bins) from refinedLag to ensure uniqueness.
-        foreach (var (lag, corr) in coarseScores)
-        {
-            if (Math.Abs(lag - refinedLag) > 50 && corr > secondCorr)
-                secondCorr = corr;
-        }
-
-        var offsetSec = refinedLag / EnvelopeRate;
-        var confident = refinedCorr >= 0.35 && (refinedCorr - Math.Max(0, secondCorr)) >= 0.12;
-        if (!confident)
-            return new(false, offsetSec, 1.0, refinedCorr);
-
-        // Optional two-anchor clock-drift refinement on clips >= 60 s.
-        var rate = 1.0;
-        var evidenceStart = anchorStart / EnvelopeRate;
-        var evidenceEnd = (anchorStart + anchorLen) / EnvelopeRate;
-        if (sourceEnv.Length >= (int)(60 * EnvelopeRate))
-        {
-            var win = (int)(12 * EnvelopeRate);
-            var earlyPos = (int)(2 * EnvelopeRate);
-            var latePos = sourceEnv.Length - win - (int)(2 * EnvelopeRate);
-            if (latePos > earlyPos + (int)(30 * EnvelopeRate))
-            {
-                var (earlyLag, earlyC) = RefineLocal(masterEnv, sourceEnv, earlyPos, win, refinedLag, 20);
-                var (lateLag, lateC) = RefineLocal(masterEnv, sourceEnv, latePos, win, refinedLag, 20);
-                if (earlyC >= 0.35 && lateC >= 0.35)
-                {
-                    var span = (latePos - earlyPos) / EnvelopeRate;
-                    var projSpan = (latePos + lateLag - (earlyPos + earlyLag)) / EnvelopeRate;
-                    var candidateRate = projSpan / span;
-                    if (candidateRate is >= 0.995 and <= 1.005)
-                    {
-                        rate = candidateRate;
-                        offsetSec = (earlyPos + earlyLag) / EnvelopeRate - rate * (earlyPos / EnvelopeRate);
-                        evidenceStart = Math.Min(evidenceStart, earlyPos / EnvelopeRate);
-                        evidenceEnd = Math.Max(evidenceEnd, (latePos + win) / EnvelopeRate);
-                    }
-                }
-            }
-        }
-
-        return new(true, offsetSec, rate, refinedCorr, evidenceStart, evidenceEnd);
-    }
-
-    private static (int Lag, double Corr) RefineLocal(double[] master, double[] source, int anchorStart, int len, int centerLag, int radius)
-    {
-        var bestLag = centerLag;
-        var bestCorr = -1.0;
-        for (var lag = centerLag - radius; lag <= centerLag + radius; lag++)
-        {
-            var corr = NormalizedCorrelation(master, source, anchorStart, len, lag);
-            if (corr > bestCorr)
-            {
-                bestCorr = corr;
-                bestLag = lag;
-            }
-        }
-        return (bestLag, bestCorr);
-    }
-
-    private static double NormalizedCorrelation(double[] master, double[] source, int anchorStart, int len, int lag)
-    {
-        var mStart = anchorStart + lag;
-        if (mStart < 0 || mStart + len > master.Length) return -1.0;
-
-        double sumA = 0, sumB = 0;
-        for (var i = 0; i < len; i++)
-        {
-            sumA += master[mStart + i];
-            sumB += source[anchorStart + i];
-        }
-        var meanA = sumA / len;
-        var meanB = sumB / len;
-
-        double num = 0, denA = 0, denB = 0;
-        for (var i = 0; i < len; i++)
-        {
-            var da = master[mStart + i] - meanA;
-            var db = source[anchorStart + i] - meanB;
-            num += da * db;
-            denA += da * da;
-            denB += db * db;
-        }
-        var denom = Math.Sqrt(denA * denB);
-        return denom > 1e-9 ? num / denom : 0.0;
-    }
-
-    private static async Task<double[]> BuildConcatenatedEnvelopeAsync(
-        List<SyncSourceReport> masterReports, double totalSec, CancellationToken ct)
-    {
-        var totalBins = Math.Max(1, (int)Math.Ceiling(totalSec * EnvelopeRate));
-        var combined = new double[totalBins];
+        var references = new List<AudioBandMatcher.Reference>();
         foreach (var src in masterReports)
         {
             if (src.Audio is null || !File.Exists(src.Path)) continue;
-            var env = await ExtractEnvelopeAsync(src.Path, src.Audio.StreamIndex, ct);
-            var startBin = Math.Max(0, (int)Math.Round(src.OffsetSeconds * EnvelopeRate));
-            for (var i = 0; i < env.Length && startBin + i < combined.Length; i++)
-                combined[startBin + i] = env[i];
+            var samples = await AudioBandMatcher.ReadAudioAsync(src.Path, src.Audio.StreamIndex, ct);
+            if (samples.Length < AudioBandMatcher.SampleRate) continue;
+            references.Add(new AudioBandMatcher.Reference(src.OffsetSeconds, AudioBandMatcher.Levels(samples)));
         }
-        return combined;
-    }
-
-    private static async Task<double[]> ExtractEnvelopeAsync(string path, int streamIndex, CancellationToken ct)
-    {
-        var psi = new ProcessStartInfo("ffmpeg")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var arg in new[]
-        {
-            "-v", "error", "-nostdin", "-protocol_whitelist", "file",
-            "-i", path, "-map", $"0:{streamIndex}", "-vn",
-            "-ac", "1", "-ar", SampleRate.ToString(CultureInfo.InvariantCulture),
-            "-f", "s16le", "-"
-        })
-            psi.ArgumentList.Add(arg);
-
-        using var proc = Process.Start(psi)
-            ?? throw new InvalidOperationException("ffmpeg wurde nicht gefunden.");
-        using var reg = ct.Register(() => { try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { } });
-
-        using var ms = new MemoryStream();
-        var copyTask = proc.StandardOutput.BaseStream.CopyToAsync(ms, ct);
-        var errTask = proc.StandardError.ReadToEndAsync(ct);
-        await Task.WhenAll(copyTask, errTask);
-        await proc.WaitForExitAsync(ct);
-
-        var bytes = ms.ToArray();
-        var totalSamples = bytes.Length / 2;
-        var bins = totalSamples / HopSamples;
-        var env = new double[bins];
-        for (var b = 0; b < bins; b++)
-        {
-            double sumSq = 0;
-            var baseIdx = b * HopSamples;
-            for (var s = 0; s < HopSamples; s++)
-            {
-                var v = BitConverter.ToInt16(bytes, (baseIdx + s) * 2) / 32768.0;
-                sumSq += v * v;
-            }
-            env[b] = Math.Log10(1.0 + 50.0 * Math.Sqrt(sumSq / HopSamples));
-        }
-        return env;
+        return references;
     }
 }
