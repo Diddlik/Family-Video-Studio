@@ -1115,6 +1115,16 @@ public partial class MainWindow : Window
         await RunAnalysisAndCutAsync(forceRebuildCatalog: false, runDirectorOnly: true);
     }
 
+    /// <summary>Thinking models (e.g. qwen3-vl) return nothing for the long direction prompt; use an installed model without thinking.</summary>
+    private async Task<string> PickDirectorModelAsync(string selected, CancellationToken ct)
+    {
+        var installed = OllamaModelBox.Items.OfType<string>().ToList();
+        var caps = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        foreach (var model in installed)
+            caps[model] = await _ollama.GetCapabilitiesAsync(model, ct);
+        return OllamaClient.PickDirectorModel(selected, installed, caps);
+    }
+
     private async Task RunAnalysisAndCutAsync(bool forceRebuildCatalog, bool runDirectorOnly)
     {
         if (_project?.Draft is null || _project.Synchronization is null || _busy) return;
@@ -1200,12 +1210,15 @@ public partial class MainWindow : Window
                     return;
                 }
 
+                var directorModel = await PickDirectorModelAsync(selectedModel, _analysisCts.Token);
                 AnalysisProgressPanel.IsVisible = true;
                 AnalysisProgressBar.Value = 25;
-                AnalysisProgressText.Text = $"KI-Regie denkt nach ({selectedModel}) …";
+                AnalysisProgressText.Text = directorModel == selectedModel
+                    ? $"KI-Regie denkt nach ({directorModel}) …"
+                    : $"KI-Regie denkt nach ({directorModel}; {selectedModel} denkt zu lange für die Regie) …";
                 var aiResult = await AiDirectorEngine.ApplyAsync(
                     _project, preset, _cachedAnalysis, _cachedCatalog, userPrompt,
-                    _ollama, selectedModel, targetSeconds, progress, _analysisCts.Token);
+                    _ollama, directorModel, targetSeconds, progress, _analysisCts.Token);
                 _aiReasons = aiResult.ReasonsByStartFrame;
                 _store.SaveAtomic(_project);
                 _history.Record(snapshot);

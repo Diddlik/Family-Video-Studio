@@ -147,6 +147,43 @@ public sealed class OllamaClient : IOllamaClient
         throw new InvalidOperationException("Ollama lieferte keine gültige Antwort.");
     }
 
+    /// <summary>What the model can do according to Ollama (e.g. completion, vision, thinking). Empty if unknown.</summary>
+    public async Task<IReadOnlyList<string>> GetCapabilitiesAsync(string model, CancellationToken ct = default)
+    {
+        try
+        {
+            using var content = new StringContent(JsonSerializer.Serialize(new { model }), Encoding.UTF8, "application/json");
+            using var response = await _http.PostAsync($"{BaseUrl}/api/show", content, ct);
+            if (!response.IsSuccessStatusCode) return [];
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            if (!doc.RootElement.TryGetProperty("capabilities", out var arr) || arr.ValueKind != JsonValueKind.Array) return [];
+            return arr.EnumerateArray().Select(e => e.GetString()).OfType<string>().ToList();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The model for the direction step. Thinking models spend their whole context on reasoning for the long
+    /// direction prompt and return nothing, so an installed model without thinking is preferred.
+    /// </summary>
+    public static string PickDirectorModel(
+        string selected,
+        IReadOnlyList<string> installed,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> capabilities)
+    {
+        static bool Thinks(IReadOnlyDictionary<string, IReadOnlyList<string>> caps, string m) =>
+            caps.TryGetValue(m, out var c) && c.Contains("thinking");
+        static bool Known(IReadOnlyDictionary<string, IReadOnlyList<string>> caps, string m) =>
+            caps.TryGetValue(m, out var c) && c.Count > 0;
+
+        if (!Thinks(capabilities, selected)) return selected;
+        return installed.FirstOrDefault(m => m != selected && Known(capabilities, m) && !Thinks(capabilities, m)) ?? selected;
+    }
+
     /// <summary>The outermost JSON object in a model answer (strips code fences and prose), or null if there is none.</summary>
     public static string? ExtractJsonObject(string? text)
     {
