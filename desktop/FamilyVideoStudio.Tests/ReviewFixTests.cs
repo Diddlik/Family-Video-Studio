@@ -182,7 +182,91 @@ public sealed class ReviewFixTests : IDisposable
         Assert.All(candidates, c => Assert.True(c.EndFrame <= lastAnchorFrame, $"Ersatz endet bei {c.EndFrame} nach dem letzten Anker {lastAnchorFrame}."));
     }
 
+    // ---- Re-synchronization keeps the draft where it is still valid ----
+
+    [Fact]
+    public async Task Resync_KeepsSectionsCutsDirectionAndBrightness_ClipsThemToTheNewTimeline_AndReportsTheRest()
+    {
+        var (project, stage, side, sidePath) = await TwoCameraProjectAsync();
+        // The side camera from 8 s to 13 s extends the concert to 325 frames.
+        AudioSyncEngine.SetSyncPoint(project, side.Id, sidePath, sourceSeconds: 0.0, projectSeconds: 8.0);
+        await AudioSyncEngine.SynchronizeProjectAsync(project);
+        Assert.Equal(325, project.Synchronization!.EndFrame);
+        ConcertDraftEngine.LabelSection(project, 0, 25, "announcement");
+        ConcertDraftEngine.LabelSection(project, 260, 325, "applause");
+        ConcertDraftEngine.ApplyCut(project, 0, 25, "announcement");
+        ConcertDraftEngine.ApplyCut(project, 275, 325, "applause");
+        project.Draft!.Direction = new DirectionSpec { Prompt = "Seite bevorzugen", Preferred = [side.Id], ShotFrames = 50 };
+        ConcertDraftEngine.SetBrightness(project, new Dictionary<string, int> { [stage.Id] = 20, [side.Id] = -10 });
+
+        // Without the point the side camera is uncertain again: the concert ends at 10 s (250 frames).
+        AudioSyncEngine.ClearSyncPoints(project, side.Id, sidePath);
+        var result = await AudioSyncEngine.SynchronizeProjectAsync(project);
+
+        var draft = project.Draft!;
+        Assert.Equal(250, project.Synchronization!.EndFrame);
+        Assert.Equal([(0, 25, "announcement"), (25, 250, "protected")], draft.Sections.Select(x => (x.StartFrame, x.EndFrame, x.Kind)));
+        Assert.Equal([(0, 25)], draft.Cuts.Select(c => (c.StartFrame, c.EndFrame)));
+        Assert.Equal("Seite bevorzugen", draft.Direction.Prompt);
+        Assert.Equal([side.Id], draft.Direction.Preferred);
+        Assert.Equal(50, draft.Direction.ShotFrames);
+        Assert.Equal(new Dictionary<string, int> { [stage.Id] = 20, [side.Id] = -10 }, draft.Brightness);
+        Assert.True(result.DraftChanged);
+        Assert.Contains(result.Discarded, d => d.Contains("Applaus"));
+        Assert.Contains(result.Discarded, d => d.Contains("Kürzung"));
+        ConcertDraftValidator.Validate(project);
+    }
+
+    [Fact]
+    public async Task Resync_WithoutChanges_KeepsDraftPreviewAndApproval()
+    {
+        var (project, _, side, sidePath) = await TwoCameraProjectAsync();
+        AudioSyncEngine.SetSyncPoint(project, side.Id, sidePath, sourceSeconds: 0.0, projectSeconds: 2.0);
+        await AudioSyncEngine.SynchronizeProjectAsync(project);
+        ConcertDraftEngine.LabelSection(project, 200, 250, "applause");
+        ConcertDraftEngine.ApplyCut(project, 225, 250, "applause");
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: project.Draft!.Warnings.Count > 0);
+        var digest = project.Draft.Digest;
+
+        var result = await AudioSyncEngine.SynchronizeProjectAsync(project);
+
+        Assert.False(result.DraftChanged);
+        Assert.Empty(result.Discarded);
+        Assert.Equal(digest, project.Draft!.Digest);
+        Assert.True(ConcertDraftEngine.IsPreviewChecked(project));
+        Assert.True(ConcertDraftEngine.IsExportApproved(project));
+    }
+
+    [Fact]
+    public async Task Resync_WithInvalidStoredBrightness_DropsItAndReportsIt()
+    {
+        var (project, stage, _, _) = await TwoCameraProjectAsync();
+        var before = project.Synchronization;
+        project.Draft!.Brightness[stage.Id] = 500; // e.g. a hand-edited project file
+
+        var result = await AudioSyncEngine.SynchronizeProjectAsync(project);
+
+        Assert.NotSame(before, project.Synchronization);
+        Assert.Empty(project.Draft!.Brightness);
+        Assert.Contains(result.Discarded, d => d.Contains("Helligkeit"));
+        ConcertDraftValidator.Validate(project);
+    }
+
     // ---- helpers ----
+
+    private async Task<(ProjectDocument Project, RecordingEntry Stage, RecordingEntry Side, string SidePath)> TwoCameraProjectAsync()
+    {
+        var wav = Path.Combine(_tempDir, "konzert.wav");
+        WriteModulatedWav(wav, seconds: 10, sampleRate: 8000, seed: 7);
+        var stage = Path.Combine(_tempDir, "Bühne.mov");
+        var side = Path.Combine(_tempDir, "Seite.mov");
+        RunFfmpeg(["-f", "lavfi", "-i", "color=red:s=64x48:r=25", "-i", wav, "-t", "10", "-c:v", "mpeg4", "-c:a", "pcm_s16le", stage]);
+        // Video only: the side camera can only be placed by manual sync points.
+        RunFfmpeg(["-f", "lavfi", "-i", "color=blue:s=64x48:r=25", "-t", "5", "-c:v", "mpeg4", side]);
+        var project = await AudioSyncEngine.CreateAndSynchronizeAsync("Sync-Test", "konzert", [("Bühne", [stage]), ("Seite", [side])]);
+        return (project, project.Recordings[0], project.Recordings[1], side);
+    }
 
     private static void WriteModulatedWav(string path, int seconds, int sampleRate, int seed)
     {

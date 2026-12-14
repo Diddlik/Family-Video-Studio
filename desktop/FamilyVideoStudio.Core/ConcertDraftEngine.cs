@@ -136,9 +136,12 @@ public static class ConcertDraftEngine
         return CompactVideo(clips);
     }
 
-    public static List<MediaSpan> PlanVideo(ProjectDocument project, DirectionSpec direction)
+    public static List<MediaSpan> PlanVideo(ProjectDocument project, DirectionSpec direction) =>
+        PlanVideo(project, RequireTimeline(project), direction);
+
+    /// <summary>Plans the picture for <paramref name="report"/>, which need not be stored in the project yet.</summary>
+    internal static List<MediaSpan> PlanVideo(ProjectDocument project, SyncReport report, DirectionSpec direction)
     {
-        var report = RequireTimeline(project);
         var order = new List<string>();
         foreach (var id in direction.Preferred)
             if (!order.Contains(id)) order.Add(id);
@@ -624,6 +627,13 @@ public static class ConcertDraftEngine
 
     internal static void FinalizeDraft(ProjectDocument project, DraftDocument draft, SyncReport report)
     {
+        Seal(project, draft, report);
+        project.ExportApproval = null;
+    }
+
+    /// <summary>Checks the timeline and rebuilds audio, warnings and digest. Changes nothing outside the draft.</summary>
+    private static void Seal(ProjectDocument project, DraftDocument draft, SyncReport report)
+    {
         ValidateTimeline(draft, report);
         draft.Brightness = NormalizeBrightness(draft.Brightness, project);
         var keep = KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame);
@@ -631,8 +641,114 @@ public static class ConcertDraftEngine
         draft.Warnings = BuildWarnings(draft);
         draft.Preview = null;
         draft.Digest = ComputeDraftDigest(draft);
-        project.ExportApproval = null;
     }
+
+    /// <summary>
+    /// Builds the draft for a new synchronization <paramref name="report"/> from <paramref name="previous"/>:
+    /// sections, cuts, direction and brightness stay where they are valid on the new timeline, sections and cuts are
+    /// clipped to it, and cuts stay only over trimmable sections. The picture is planned again with the kept direction.
+    /// Neither the project nor <paramref name="previous"/> is changed. Returns what had to be discarded.
+    /// </summary>
+    internal static (DraftDocument Draft, List<string> Discarded) CarryOver(ProjectDocument project, SyncReport report, DraftDocument? previous)
+    {
+        var (start, end) = (report.StartFrame, report.EndFrame);
+        var discarded = new List<string>();
+        var known = project.Recordings.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+
+        var sections = new List<SectionSpan>();
+        var pos = start;
+        foreach (var section in previous?.Sections.OrderBy(x => x.StartFrame) ?? Enumerable.Empty<SectionSpan>())
+        {
+            var first = Math.Max(Math.Max(section.StartFrame, start), pos);
+            var last = Math.Min(section.EndFrame, end);
+            if (section.Kind != "protected" && SectionKinds.Contains(section.Kind))
+                foreach (var (a, b) in Outside(section.StartFrame, section.EndFrame, first, last))
+                    discarded.Add($"Abschnitt „{SectionKindName(section.Kind)}“ {TimeFormat.SecondsSpan(a, b, report.Fps)} liegt außerhalb der neuen Zeitachse.");
+            if (first >= last)
+                continue;
+            if (first > pos)
+                AppendSection(sections, new SectionSpan { StartFrame = pos, EndFrame = first, Kind = "protected" });
+            AppendSection(sections, new SectionSpan
+            {
+                StartFrame = first, EndFrame = last, Kind = SectionKinds.Contains(section.Kind) ? section.Kind : "protected",
+            });
+            pos = last;
+        }
+        if (pos < end)
+            AppendSection(sections, new SectionSpan { StartFrame = pos, EndFrame = end, Kind = "protected" });
+
+        var trimmable = sections.Where(x => TrimmableKinds.Contains(x.Kind)).ToList();
+        var pieces = new List<FrameSpan>();
+        foreach (var cut in previous?.Cuts ?? [])
+        {
+            var kept = trimmable
+                .Select(x => (First: Math.Max(cut.StartFrame, x.StartFrame), Last: Math.Min(cut.EndFrame, x.EndFrame)))
+                .Where(x => x.First < x.Last)
+                .ToList();
+            var lost = kept.Aggregate(cut.EndFrame - cut.StartFrame, (rest, x) => rest - (x.Last - x.First));
+            if (lost > 0)
+                discarded.Add($"Kürzung {TimeFormat.SecondsSpan(cut.StartFrame, cut.EndFrame, report.Fps)} liegt nicht mehr vollständig über Ansage, Applaus oder Pause der neuen Zeitachse.");
+            pieces.AddRange(kept.Select(x => new FrameSpan { StartFrame = x.First, EndFrame = x.Last }));
+        }
+        var cuts = MergeSpans(pieces);
+        if (cuts.Count > 0 && KeptIntervals(cuts, start, end).Count == 0)
+        {
+            discarded.Add("Alle Kürzungen wurden verworfen, sonst bliebe vom Konzert nichts übrig.");
+            cuts = [];
+        }
+
+        var brightness = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (recording, level) in previous?.Brightness ?? [])
+        {
+            if (level == 0) continue;
+            if (known.Contains(recording) && level is >= BrightnessMin and <= BrightnessMax)
+                brightness[recording] = level;
+            else
+                discarded.Add($"Helligkeit {level} % für „{project.Recordings.FirstOrDefault(r => r.Id == recording)?.Name ?? recording}“ ist ungültig.");
+        }
+
+        var direction = previous?.Direction is { } old
+            ? new DirectionSpec
+            {
+                Prompt = old.Prompt, Restricted = old.Restricted, ShotFrames = old.ShotFrames,
+                Preferred = old.Preferred.Where(known.Contains).ToList(),
+            }
+            : new DirectionSpec { ShotFrames = 8 * report.Fps, Preferred = report.Master is { } master ? [master] : [] };
+
+        var draft = new DraftDocument
+        {
+            SyncDigest = ComputeSyncDigest(report),
+            Direction = direction,
+            Sections = sections,
+            Cuts = cuts,
+            Brightness = brightness,
+            Video = Inside(PlanVideo(project, report, direction), KeptIntervals(cuts, start, end)),
+        };
+        Seal(project, draft, report);
+        if (previous is not null && previous.Digest == draft.Digest)
+            draft.Preview = previous.Preview;
+        return (draft, discarded);
+    }
+
+    private static IEnumerable<(int Start, int End)> Outside(int start, int end, int keptStart, int keptEnd)
+    {
+        if (keptStart >= keptEnd)
+        {
+            yield return (start, end);
+            yield break;
+        }
+        if (start < keptStart) yield return (start, keptStart);
+        if (keptEnd < end) yield return (keptEnd, end);
+    }
+
+    public static string SectionKindName(string kind) => kind switch
+    {
+        "music" => "Musik",
+        "announcement" => "Ansage",
+        "applause" => "Applaus",
+        "break" => "Pause",
+        _ => "Geschützt",
+    };
 
     /// <summary>
     /// True when the stored approval belongs to the current draft and fits its gaps, so export is allowed.

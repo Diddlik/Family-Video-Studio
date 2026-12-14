@@ -5,6 +5,9 @@ using System.Text;
 
 namespace FamilyVideoStudio.Core;
 
+/// <summary>Outcome of a synchronization for the draft: whether it changed, and what could not be carried over.</summary>
+public sealed record ResyncResult(bool DraftChanged, IReadOnlyList<string> Discarded);
+
 public static class AudioSyncEngine
 {
     private const int Fps = 25;
@@ -45,7 +48,11 @@ public static class AudioSyncEngine
         return project;
     }
 
-    public static async Task SynchronizeProjectAsync(
+    /// <summary>
+    /// Synchronizes all source files and carries the draft over to the new timeline. The project is changed only at
+    /// the end and all at once. The result says whether the draft changed and what had to be discarded.
+    /// </summary>
+    public static async Task<ResyncResult> SynchronizeProjectAsync(
         ProjectDocument project,
         IProgress<AnalysisProgress>? progress = null,
         CancellationToken ct = default)
@@ -239,43 +246,21 @@ public static class AudioSyncEngine
             Recordings = reportRecordings,
         };
         syncReport.MasterAudio = MasterAudioPlan(syncReport, project.Synchronization);
+
+        // Compute everything first, then assign: a failure leaves the project untouched.
+        var previous = project.Draft;
+        var (draft, discarded) = previous is not null
+            && previous.SyncDigest == ConcertDraftEngine.ComputeSyncDigest(syncReport)
+            && previous.Digest == ConcertDraftEngine.ComputeDraftDigest(previous)
+                ? (previous, [])
+                : ConcertDraftEngine.CarryOver(project, syncReport, previous);
+        var changed = previous is null || draft.Digest != previous.Digest;
+
         project.Synchronization = syncReport;
-        RebuildDraft(project, project.Draft?.Brightness);
-    }
-
-    /// <summary>Replaces the draft with a fresh one for the current synchronization.</summary>
-    private static void RebuildDraft(ProjectDocument project, Dictionary<string, int>? brightness)
-    {
-        var syncReport = project.Synchronization!;
-        var masterId = syncReport.Master!;
-        var minFrame = syncReport.StartFrame;
-        var maxFrame = syncReport.EndFrame;
-        var syncDigest = ConcertDraftEngine.ComputeSyncDigest(syncReport);
-        var direction = new DirectionSpec { ShotFrames = 8 * Fps, Preferred = [masterId] };
-        var video = ConcertDraftEngine.PlanVideo(project, direction);
-        var audio = ConcertDraftEngine.BuildMasterAudio(syncReport);
-        var warnings = video.Where(v => v.Recording is null)
-            .Select(v => new WarningSpan { Kind = "video", StartFrame = v.StartFrame, EndFrame = v.EndFrame })
-            .Concat(audio.Where(a => a.Recording is null)
-                .Select(a => new WarningSpan { Kind = "audio", StartFrame = a.StartFrame, EndFrame = a.EndFrame }))
-            .ToList();
-
-        var draft = new DraftDocument
-        {
-            SyncDigest = syncDigest,
-            Direction = direction,
-            Sections = [new SectionSpan { StartFrame = minFrame, EndFrame = maxFrame, Kind = "protected" }],
-            Cuts = [],
-            Brightness = brightness is null
-                ? new Dictionary<string, int>(StringComparer.Ordinal)
-                : ConcertDraftEngine.NormalizeBrightness(brightness, project),
-            Video = video,
-            Audio = audio,
-            Warnings = warnings,
-        };
-        draft.Digest = ConcertDraftEngine.ComputeDraftDigest(draft);
         project.Draft = draft;
-        project.ExportApproval = null;
+        if (changed)
+            project.ExportApproval = null;
+        return new ResyncResult(changed, discarded);
     }
 
     /// <summary>

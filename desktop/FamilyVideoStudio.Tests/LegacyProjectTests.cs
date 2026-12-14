@@ -106,6 +106,32 @@ public sealed class LegacyProjectTests : IDisposable
         Assert.True(File.Exists(info.Path));
     }
 
+    [Fact]
+    public async Task PythonProject_Resynchronization_KeepsValidSectionsAndCuts()
+    {
+        var store = InstallFixture();
+        WriteMedia();
+        var project = store.Read(ProjectId);
+        // Edits of the Python studio: applause at the start, a break at the end, both trimmed.
+        project.Draft!.Sections =
+        [
+            new SectionSpan { StartFrame = 0, EndFrame = 50, Kind = "applause" },
+            new SectionSpan { StartFrame = 50, EndFrame = 200, Kind = "music" },
+            new SectionSpan { StartFrame = 200, EndFrame = 225, Kind = "break" },
+        ];
+        project.Draft.Cuts = [new FrameSpan { StartFrame = 0, EndFrame = 50 }, new FrameSpan { StartFrame = 200, EndFrame = 225 }];
+
+        var result = await AudioSyncEngine.SynchronizeProjectAsync(project);
+
+        Assert.Equal(225, project.Synchronization!.EndFrame);
+        Assert.Equal([(0, 50, "applause"), (50, 200, "music"), (200, 225, "break")],
+            project.Draft!.Sections.Select(s => (s.StartFrame, s.EndFrame, s.Kind)));
+        Assert.Equal([(0, 50), (200, 225)], project.Draft.Cuts.Select(c => (c.StartFrame, c.EndFrame)));
+        Assert.Equal("Bevorzuge Kamera 2 und wechsle alle 2 Sekunden.", project.Draft.Direction.Prompt);
+        Assert.True(result.DraftChanged);
+        ConcertDraftValidator.Validate(project);
+    }
+
     private ProjectStore InstallFixture()
     {
         var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "python-konzertprojekt.json"));
