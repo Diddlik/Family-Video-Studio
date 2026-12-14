@@ -119,6 +119,8 @@ public sealed class OllamaClient : IOllamaClient
             model,
             stream = false,
             format = "json",
+            // Thinking models (qwen3 family) otherwise fill the context with reasoning and return empty content.
+            think = false,
             messages,
             options = new { temperature = 0.2, num_ctx = 8192 },
         };
@@ -133,13 +135,25 @@ public sealed class OllamaClient : IOllamaClient
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-        if (doc.RootElement.TryGetProperty("message", out var msg)
-            && msg.TryGetProperty("content", out var textEl)
-            && textEl.GetString() is { } json)
+        if (doc.RootElement.TryGetProperty("message", out var msg))
         {
-            return json.Trim();
+            var text = msg.TryGetProperty("content", out var textEl) ? textEl.GetString() : null;
+            if (!string.IsNullOrWhiteSpace(text)) return text.Trim();
+            // Some thinking models put the whole answer into the reasoning field.
+            var thinking = msg.TryGetProperty("thinking", out var thinkEl) ? thinkEl.GetString() : null;
+            if (thinking is not null && ExtractJsonObject(thinking) is { } fromThinking) return fromThinking;
+            return "";
         }
         throw new InvalidOperationException("Ollama lieferte keine gültige Antwort.");
+    }
+
+    /// <summary>The outermost JSON object in a model answer (strips code fences and prose), or null if there is none.</summary>
+    public static string? ExtractJsonObject(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var start = text.IndexOf('{');
+        var end = text.LastIndexOf('}');
+        return start >= 0 && end > start ? text[start..(end + 1)] : null;
     }
 
     public async Task PullModelAsync(

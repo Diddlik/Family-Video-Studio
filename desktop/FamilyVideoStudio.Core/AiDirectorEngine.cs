@@ -78,6 +78,7 @@ public static class AiDirectorEngine
         const int batchSize = 45;
         var batchCount = (candidates.Count + batchSize - 1) / batchSize;
 
+        var failedBatches = 0;
         for (var b = 0; b < batchCount; b++)
         {
             ct.ThrowIfCancellationRequested();
@@ -89,7 +90,12 @@ public static class AiDirectorEngine
             var userMessage = BuildBatchPrompt(preset, camProfilesText, userPrompt, slice, report.Fps, report.StartFrame, allowCutting, targetSec);
 
             var rawJson = await ollama.ChatJsonAsync(model, sysPrompt, userMessage, null, ct);
-            ParseBatchDecisions(rawJson, decisions);
+            if (!TryParseBatchDecisions(rawJson, decisions)) failedBatches++;
+        }
+        if (failedBatches == batchCount)
+        {
+            throw new InvalidOperationException(
+                $"Das Modell „{model}“ hat keine verwertbare Antwort geliefert. Bitte erneut versuchen oder für die Regie ein anderes Modell wählen, zum Beispiel gemma3:12b. Der Schnitt bleibt unverändert.");
         }
         progress?.Report(new AnalysisProgress(1, 1, "KI-Regie abgeschlossen", 100, batchCount, batchCount));
 
@@ -175,6 +181,8 @@ public static class AiDirectorEngine
         var summary = allowCutting
             ? $"KI-Regie ({model}): {FormatDuration(keptFrames / (double)report.Fps)} aus {FormatDuration(totalFrames / (double)report.Fps)} ({draft.Video.Count} Schnitte)."
             : $"KI-Regie ({model}): {draft.Video.Count} Schnitte nach Regiewunsch erstellt.";
+        if (failedBatches > 0)
+            summary += $" {failedBatches} von {batchCount} Abschnitten ohne verwertbare KI-Antwort, dort gilt die Standardregel.";
 
         return new AiDirectorResult(model, draft.Video.Count, keptFrames, totalFrames, reasons, summary);
     }
@@ -373,11 +381,26 @@ public static class AiDirectorEngine
         return sb.ToString();
     }
 
+    /// <summary>Reads the decisions of one batch. False if the model gave no usable JSON (empty, prose, truncated).</summary>
+    private static bool TryParseBatchDecisions(string rawAnswer, Dictionary<int, AiSegmentDecision> target)
+    {
+        if (OllamaClient.ExtractJsonObject(rawAnswer) is not { } json) return false;
+        try
+        {
+            ParseBatchDecisions(json, target);
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return false;
+        }
+    }
+
     private static void ParseBatchDecisions(string rawJson, Dictionary<int, AiSegmentDecision> target)
     {
         using var doc = JsonDocument.Parse(rawJson);
         if (!doc.RootElement.TryGetProperty("decisions", out var arr) || arr.ValueKind != JsonValueKind.Array)
-            return;
+            throw new JsonException("Antwort ohne decisions-Liste.");
 
         foreach (var item in arr.EnumerateArray())
         {

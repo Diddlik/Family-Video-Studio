@@ -618,8 +618,7 @@ public sealed class ConcertCoreTests : IDisposable
         Assert.True(MediaSignalAnalyzer.ComputeSceneDelta(dark, bright) > 0.8);
     }
 
-    [Fact]
-    public async Task AiSceneCatalog_And_AiDirector_FollowPrompt_ProtectMusic_AndCacheCleanly()
+    private async Task<(ProjectDocument Project, MediaSignalAnalysis Signal)> PrepareAiProjectAsync()
     {
         var camSide = Path.Combine(_tempDir, "Fuji_Seite.mov");
         var camFront = Path.Combine(_tempDir, "Handy_Vorne.mov");
@@ -652,6 +651,13 @@ public sealed class ConcertCoreTests : IDisposable
         ResealAfterSyncChange(project);
 
         var signal = await MediaSignalAnalyzer.AnalyzeAsync(project);
+        return (project, signal);
+    }
+
+    [Fact]
+    public async Task AiSceneCatalog_And_AiDirector_FollowPrompt_ProtectMusic_AndCacheCleanly()
+    {
+        var (project, signal) = await PrepareAiProjectAsync();
 
         var visionFake = new FakeOllamaClient((_, prompt, images) =>
         {
@@ -698,5 +704,54 @@ public sealed class ConcertCoreTests : IDisposable
         Assert.Equal(project.Recordings[1].Id, project.Draft.Video[0].Recording);
         Assert.Equal("Gedicht von vorne", aiResult.ReasonsByStartFrame[0]);
         Assert.DoesNotContain(project.Draft.Cuts, c => c.StartFrame < 150 && 0 < c.EndFrame);
+    }
+
+    [Fact]
+    public async Task AiDirector_ModelWithoutUsableAnswer_ReportsClearErrorInsteadOfJsonParserMessage()
+    {
+        var (project, signal) = await PrepareAiProjectAsync();
+        var videoBefore = project.Draft!.Video.ToList();
+        var emptyFake = new FakeOllamaClient((_, _, _) => "");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => AiDirectorEngine.ApplyAsync(
+            project, EditPreset.ById("concert-dynamic"), signal, null, "", emptyFake, "qwen3-vl:8b"));
+
+        Assert.Contains("qwen3-vl:8b", ex.Message);
+        Assert.Contains("keine verwertbare Antwort", ex.Message);
+        Assert.Equal(videoBefore.Count, project.Draft.Video.Count);
+    }
+
+    [Fact]
+    public async Task AiDirector_AcceptsJsonWrappedInProseOrCodeFence()
+    {
+        var (project, signal) = await PrepareAiProjectAsync();
+        var fenced = new FakeOllamaClient((_, _, _) =>
+            "Hier ist der Plan:\n```json\n{\"decisions\":[{\"id\":0,\"keep\":true,\"camera\":\"V2\",\"reason\":\"Gesicht von vorne\"}]}\n```");
+
+        var result = await AiDirectorEngine.ApplyAsync(
+            project, EditPreset.ById("concert-dynamic"), signal, null, "", fenced, "qwen3-vl:8b");
+
+        Assert.Equal("Gesicht von vorne", result.ReasonsByStartFrame[0]);
+    }
+
+    [Fact]
+    public async Task OllamaClient_DisablesThinking_AndFallsBackToJsonInThinkingWhenContentIsEmpty()
+    {
+        string? sentBody = null;
+        var handler = new StubHttpHandler(request =>
+        {
+            sentBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"thinking\":\"Ich überlege ... {\\\"decisions\\\":[]}\"}}"),
+            };
+        });
+        var client = new OllamaClient("http://ollama.test", handler);
+
+        var json = await client.ChatJsonAsync("qwen3-vl:8b", "sys", "user");
+
+        Assert.Contains("\"think\":false", sentBody);
+        Assert.Equal("{\"decisions\":[]}", json);
     }
 }
