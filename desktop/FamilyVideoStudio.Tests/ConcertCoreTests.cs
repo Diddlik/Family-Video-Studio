@@ -775,8 +775,10 @@ public sealed class ConcertCoreTests : IDisposable
         Assert.All(scenes.Where(s => s.EndFrame <= 9 * 25 || s.StartFrame >= 21 * 25), s => Assert.Equal("music", s.AudioType));
     }
 
-    [Fact]
-    public async Task Poem_IsShownFromTheCameraThatSeesTheFace()
+    [Theory]
+    [InlineData("[\"V2\"]", 1)] // only the second camera sees the face: the model's side view V1 is replaced
+    [InlineData("[\"V1\",\"V2\"]", 0)] // both cameras see the face: the model may pick either, V1 stays
+    public async Task Poem_IsShownOnlyFromCamerasThatSeeTheFace(string faceCameras, int expectedRecording)
     {
         var (project, signal) = await PrepareAiProjectAsync(30, PoemBetweenSongs);
         var speechPrompts = new List<string>();
@@ -787,24 +789,25 @@ public sealed class ConcertCoreTests : IDisposable
             if (prompt.Contains("Audio: speech"))
             {
                 speechPrompts.Add(prompt);
-                return "{\"activity\":\"Gedicht\",\"best_camera\":\"V2\",\"highlight\":0.8}";
+                return $"{{\"activity\":\"Gedicht\",\"best_camera\":\"V2\",\"face_cameras\":{faceCameras},\"highlight\":0.8}}";
             }
             return "{\"activity\":\"Klavierspiel\",\"best_camera\":\"V1\",\"highlight\":0.6}";
         });
         var catalog = await AiSceneCatalogBuilder.BuildAsync(project, signal, vision, "vision:1b");
 
-        // The director model decides nothing for the poem: the face camera from the scene analysis wins.
-        var director = new FakeOllamaClient((system, _, _) =>
+        // The director model picks the side camera V1 everywhere.
+        var director = new FakeOllamaClient((system, prompt, _) =>
         {
             Assert.Contains("Gesicht", system);
-            return "{\"decisions\":[]}";
+            var ids = System.Text.RegularExpressions.Regex.Matches(prompt, @"id=(\d+)").Select(m => m.Groups[1].Value);
+            return "{\"decisions\":[" + string.Join(",", ids.Select(id => $"{{\"id\":{id},\"keep\":true,\"camera\":\"V1\",\"reason\":\"Modell\"}}")) + "]}";
         });
         await AiDirectorEngine.ApplyAsync(project, EditPreset.ById("concert-dynamic"), signal, catalog, "", director, "text:1b");
 
         Assert.Contains("Gesicht", Assert.Single(speechPrompts));
-        var poemMiddle = 15 * 25;
-        var shot = Assert.Single(project.Draft!.Video, v => v.StartFrame <= poemMiddle && poemMiddle < v.EndFrame);
-        Assert.Equal(project.Recordings[1].Id, shot.Recording);
+        var poem = project.Draft!.Video.Where(v => v.StartFrame < 19 * 25 && 11 * 25 < v.EndFrame).ToList();
+        Assert.NotEmpty(poem);
+        Assert.All(poem, v => Assert.Equal(project.Recordings[expectedRecording].Id, v.Recording));
     }
 
     [Fact]

@@ -7,7 +7,7 @@ namespace FamilyVideoStudio.Core;
 public sealed class AiSceneCatalog
 {
     /// <summary>2: scenes carry speech detected from syllable rhythm and pauses; older catalogs miss poems.</summary>
-    public const int CurrentFormatVersion = 2;
+    public const int CurrentFormatVersion = 3; // 3: face_cameras for spoken scenes
 
     [JsonPropertyName("format_version")]
     public int FormatVersion { get; set; }
@@ -65,6 +65,10 @@ public sealed class AiSceneEntry
 
     [JsonPropertyName("best_camera")]
     public string? BestCamera { get; set; }
+
+    /// <summary>In spoken scenes: every camera that shows the speaker's face from the front.</summary>
+    [JsonPropertyName("face_cameras")]
+    public List<string> FaceCameras { get; set; } = [];
 
     [JsonPropertyName("avoid_cameras")]
     public List<string> AvoidCameras { get; set; } = [];
@@ -268,9 +272,10 @@ public static class AiSceneCatalogBuilder
                     $"Gezeigte Bilder in Reihenfolge: {imgList}.\n" +
                     "Beschreibe knapp was passiert (z.B. Gedicht/Ansage am Mikrofon, Klavierspiel, Applaus, Verbeugung, Strand, Kinder spielen, Autofahrt, verwackelt/verdeckt) " +
                     (audioType == "speech"
-                        ? "In dieser Szene wird gesprochen (Gedicht oder Ansage). Wähle als best_camera die Kamera, die das Gesicht der vortragenden Person am deutlichsten von vorne zeigt, nicht die Kamera mit der schönsten Totale.\n"
+                        ? "In dieser Szene wird gesprochen (Gedicht oder Ansage). Trage in face_cameras ALLE Kameras ein, die das Gesicht der vortragenden Person von vorne zeigen (es können mehrere sein). " +
+                          "best_camera ist die davon mit dem deutlichsten Gesicht, nicht die Kamera mit der schönsten Totale.\n"
                         : "und welche Kamera das Motiv am besten zeigt.\n") +
-                    "Gib genau dieses JSON zurück: {\"activity\":\"kurze Beschreibung\",\"best_camera\":\"V1|V2|...\",\"avoid_cameras\":[],\"highlight\":0.0-1.0,\"notes\":\"kurzer Grund\"}";
+                    "Gib genau dieses JSON zurück: {\"activity\":\"kurze Beschreibung\",\"best_camera\":\"V1|V2|...\",\"face_cameras\":[],\"avoid_cameras\":[],\"highlight\":0.0-1.0,\"notes\":\"kurzer Grund\"}";
 
                 try
                 {
@@ -285,6 +290,11 @@ public static class AiSceneCatalogBuilder
                         entry.Notes = notes;
                     if (root.TryGetProperty("highlight", out var hEl) && hEl.ValueKind == JsonValueKind.Number)
                         entry.Highlight = Math.Clamp(hEl.GetDouble(), 0.0, 1.0);
+                    if (audioType == "speech" && root.TryGetProperty("face_cameras", out var fcEl) && fcEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in fcEl.EnumerateArray())
+                            if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } f) entry.FaceCameras.Add(f);
+                    }
                     if (root.TryGetProperty("avoid_cameras", out var avEl) && avEl.ValueKind == JsonValueKind.Array)
                     {
                         foreach (var item in avEl.EnumerateArray())

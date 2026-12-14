@@ -21,6 +21,7 @@ public static class AiDirectorEngine
         string AudioType,
         string Activity,
         string? VisionBestCamera,
+        IReadOnlyList<string> FaceCameras,
         double Highlight,
         bool ProtectedMusic,
         List<CameraOption> AvailableCameras);
@@ -109,9 +110,9 @@ public static class AiDirectorEngine
             var keep = !allowCutting || seg.ProtectedMusic || (dec?.Keep ?? (seg.Highlight >= 0.45));
             if (!keep) continue;
 
-            // Spoken scenes (poem, announcement): without a decision, the camera that sees the face wins.
+            // Spoken scenes (poem, announcement): only cameras that see the speaker's face; switching between them is fine.
             var requested = dec?.Camera ?? (seg.AudioType == "speech" ? seg.VisionBestCamera : null);
-            var chosen = ResolveCamera(seg, requested, lastRec, preset.VarietyBonus);
+            var chosen = ResolveCamera(OnlyFaceCameras(seg), requested, lastRec, preset.VarietyBonus);
             lastRec = chosen?.RecordingId;
             var reason = string.IsNullOrWhiteSpace(dec?.Reason)
                 ? (chosen is not null ? $"{seg.Activity} → {chosen.Name}" : seg.Activity)
@@ -306,7 +307,7 @@ public static class AiDirectorEngine
 
                 candidates.Add(new CandidateSegment(
                     id++, pos, cutEnd, audioType, activity,
-                    scene?.BestCamera, scene?.Highlight ?? (audioType == "quiet" ? 0.25 : 0.65),
+                    scene?.BestCamera, audioType == "speech" ? scene?.FaceCameras ?? [] : [], scene?.Highlight ?? (audioType == "quiet" ? 0.25 : 0.65),
                     isProtectedMusic, available));
                 pos = cutEnd;
             }
@@ -343,7 +344,7 @@ public static class AiDirectorEngine
             cutRule + " " +
             "Wähle für 'camera' AUSSCHLIESSLICH eine Spur-Kennung (z.B. V1, V2, V3) aus der Liste 'available' des jeweiligen Segments. " +
             "Vermeide unnötige Hektik, folge dem Regiewunsch des Benutzers präzise und achte auf Bildqualität (q=0.0..1.0). " +
-            "Bei audio=speech wird ein Gedicht oder eine Ansage vorgetragen: zeige dort die Kamera, die das Gesicht der sprechenden Person zeigt (meist vision_tip), und wechsle innerhalb eines Vortrags nicht hin und her. " +
+            "Bei audio=speech wird ein Gedicht oder eine Ansage vorgetragen: wähle dort nur Kameras aus face (sie zeigen das Gesicht der sprechenden Person). Zwischen mehreren face-Kameras darf ruhig gewechselt werden, aber nie auf eine Seiten- oder Rückansicht. " +
             "Antworte ausschließlich als JSON-Objekt im Format: " +
             "{\"decisions\":[{\"id\":0,\"keep\":true,\"camera\":\"V1\",\"reason\":\"kurzer Grund max 8 Wörter\"}]}";
     }
@@ -379,7 +380,8 @@ public static class AiDirectorEngine
             var cams = string.Join(", ", seg.AvailableCameras.Select(c => $"{c.TrackLabel}({c.Name}, q={c.VisualScore:0.00})"));
             var bestHint = !string.IsNullOrWhiteSpace(seg.VisionBestCamera) ? $" | vision_tip={seg.VisionBestCamera}" : "";
             var musicTag = seg.ProtectedMusic ? " | protected_music=true" : "";
-            sb.AppendLine($"id={seg.Id} | {t0:0.0}s-{t1:0.0}s | audio={seg.AudioType} | szene=\"{seg.Activity}\" | hl={seg.Highlight:0.00}{bestHint}{musicTag} | available=[{cams}]");
+            var faceTag = seg.FaceCameras.Count > 0 ? $" | face=[{string.Join(",", seg.FaceCameras)}]" : "";
+            sb.AppendLine($"id={seg.Id} | {t0:0.0}s-{t1:0.0}s | audio={seg.AudioType} | szene=\"{seg.Activity}\" | hl={seg.Highlight:0.00}{bestHint}{faceTag}{musicTag} | available=[{cams}]");
         }
         return sb.ToString();
     }
@@ -415,6 +417,16 @@ public static class AiDirectorEngine
             var reason = item.TryGetProperty("reason", out var rEl) ? (rEl.GetString() ?? "") : "";
             target[id] = new AiSegmentDecision(keep, cam, reason);
         }
+    }
+
+    /// <summary>In a spoken scene with known face cameras, the other cameras are not offered.</summary>
+    private static CandidateSegment OnlyFaceCameras(CandidateSegment seg)
+    {
+        if (seg.AudioType != "speech" || seg.FaceCameras.Count == 0) return seg;
+        var faces = seg.AvailableCameras
+            .Where(c => seg.FaceCameras.Any(f => f.Trim().Equals(c.TrackLabel, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        return faces.Count > 0 ? seg with { AvailableCameras = faces } : seg;
     }
 
     private static CameraOption? ResolveCamera(CandidateSegment seg, string? requested, string? lastRec, double varietyBonus)
