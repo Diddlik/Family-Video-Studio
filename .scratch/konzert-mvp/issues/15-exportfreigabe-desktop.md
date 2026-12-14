@@ -26,3 +26,10 @@ Blocked by: Keine
 - Tests in `desktop/FamilyVideoStudio.Tests/ExportApprovalTests.cs` (7 neue Tests): ohne Freigabe, mit veralteter Freigabe, mit manipuliertem Entwurf, mit Lücken und Standardfreigabe (alle abgelehnt), ohne Lücken als unvollständig (abgelehnt), mit Lücken und unvollständiger Freigabe (Export erlaubt, übersteht Wiederöffnen), Standardfreigabe ohne Lücken (Export erlaubt). Der bestehende Exporttest gibt jetzt vor dem Export frei.
 - `dotnet build desktop/FamilyVideoStudio.sln`: 0 Warnungen, 0 Fehler. `dotnet test desktop/FamilyVideoStudio.sln`: 19/19 grün.
 - Nicht manuell geprüft: Die neue Schaltfläche und der Bestätigungsdialog wurden nicht in der laufenden App geklickt.
+
+## Offene Punkte (Code-Review, Branch `fix/review-migration`)
+
+- ~~Die Freigabe verlangt keine geprüfte Vorschau (US 28, Python `studio.py` 253–256).~~ Behoben: `ConcertDraftEngine.MarkPreviewChecked` setzt `draft.Preview = draft.Digest`, sobald die EDL-Wiedergabe der aktuellen Fassung startet (mit Kürzungen nur im Modus „Gekürzt“). `ApproveExport` lehnt sonst mit „Prüfe zuerst die Vorschau der aktuellen Schnittfassung.“ ab. Der Digest enthält `Preview` nicht.
+- ~~`ConcertExporter` prüft Freigabe und Validator nur vor dem Rendern.~~ Behoben: Nach dem Rendern laufen Validator und Freigabeprüfung erneut (wie `studio.py:293`); bei geänderten Originalen oder entzogener Freigabe wird das Ergebnis verworfen. Das doppelte `RejectLegacyProject` entfällt.
+- Offen: Die Vorschaumarkierung beim Abspielen wurde nicht interaktiv in der laufenden App geprüft.
+- Prüfung nach dem Review: `dotnet build` 0 Warnungen, `dotnet test` 74/74 grün (neue Tests in `ReviewFixTests.cs` und `LegacyProjectTests.cs`).

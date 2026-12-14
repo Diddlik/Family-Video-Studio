@@ -43,6 +43,7 @@ KI-Regie und Smart-Schnitt erzeugen Entwürfe automatisch. Ein unabhängiger Val
 - `dotnet build desktop/FamilyVideoStudio.sln`: 0 Warnungen, 0 Fehler. `dotnet test desktop/FamilyVideoStudio.sln`: 50/50 bestanden.
 
 Offene Punkte:
-- Projekte ohne `identity` (vor diesem Ticket synchronisiert) werden ohne Dateikennungsprüfung akzeptiert. Nach erneuter Synchronisation greift die Prüfung.
+- ~~Projekte ohne `identity` (vor diesem Ticket synchronisiert) werden ohne Dateikennungsprüfung akzeptiert. Nach erneuter Synchronisation greift die Prüfung.~~ Behoben (Code-Review): Sichere Quellen ohne `identity` werden wie im Vorläufer abgelehnt, mit „Projekt aus älterer Version: bitte neu synchronisieren.“
 - (Erledigt mit Ticket 18: Meldung „Projekt aus älterer Version: bitte neu synchronisieren.“) Vom Python-Vorläufer erzeugte Projekte haben anders berechnete Digests und werden als „gehört nicht zur aktuellen Projektfassung“ abgelehnt, bis sie neu synchronisiert sind.
 - Die Dauerprüfung erlaubt einen Frame Toleranz, weil `AudioSyncEngine` Frame-Grenzen rundet.
+- Code-Review: Die doppelte Logik zwischen `ConcertDraftValidator` und `ConcertDraftEngine` (`Fps`, Abschnittsarten, `RequireTimeline`, `ValidateTimeline`, `CheckSpan`) ist zusammengeführt; der Validator ist die einzige Quelle. Bearbeitungen im Entwurf verlangen dadurch wie im Vorläufer eine vollständige Zeitachse.

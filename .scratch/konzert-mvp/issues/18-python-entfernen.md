@@ -29,6 +29,6 @@ Die Desktop-App ist die einzige Bedienoberfläche. Das Python-CLI-/Browser-Studi
 - `dotnet build desktop/FamilyVideoStudio.sln`: 0 Warnungen, 0 Fehler. `dotnet test desktop/FamilyVideoStudio.sln`: 60/60 bestanden.
 
 Offene Punkte:
-- Die Neu-Synchronisation baut den Schnittentwurf neu auf (bestehendes Verhalten von `AudioSyncEngine`). Regiewunsch, Abschnitte und Kürzungen aus dem Python-Entwurf gehen dabei verloren, nur die Helligkeit bleibt.
-- Ein Python-Projekt, dessen Quelldateien beim Synchronisieren nicht lesbar waren (`identity: null`), wird nicht als älter erkannt und erhält weiter die Digest-Meldung.
+- ~~Die Neu-Synchronisation baut den Schnittentwurf neu auf (bestehendes Verhalten von `AudioSyncEngine`). Regiewunsch, Abschnitte und Kürzungen aus dem Python-Entwurf gehen dabei verloren, nur die Helligkeit bleibt.~~ Behoben (Code-Review): Abschnitte, Kürzungen, Regie und Helligkeit bleiben erhalten, soweit sie auf der neuen Zeitachse gültig sind; das Bild wird mit der bestehenden Regie neu geplant. Verworfenes meldet `ResyncResult.Discarded`, die App zeigt es an. Bei unverändertem Digest bleiben Vorschau und Freigabe bestehen, der Undo-Stack wird nur bei geändertem Entwurf geleert. Getestet mit der Python-Fixture.
+- ~~Ein Python-Projekt, dessen Quelldateien beim Synchronisieren nicht lesbar waren (`identity: null`), wird nicht als älter erkannt und erhält weiter die Digest-Meldung.~~ Behoben (Code-Review): Quellen ohne `identity` laufen in dieselbe Meldung „Projekt aus älterer Version: bitte neu synchronisieren.“
 - Die Meldung in der laufenden App wurde nicht interaktiv geprüft.

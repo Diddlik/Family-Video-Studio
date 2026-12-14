@@ -32,3 +32,13 @@ Blocked by: Keine
 Desktop: Neuer Bereich „Synchronisation & Master-Ton“ in der Seitenleiste mit Auswahl der bevorzugten Tonquelle (Vorschlag markiert), Quelldatei, Tonstream, Synchronpunkt „Quellzeit = Abspielkopf“, Ausrichten im geteilten Monitor (links Zeitbasis am Abspielkopf, rechts Quelldatei mit ±1 Frame/±1 s) und Lückenliste mit Bestätigung. Jede Änderung berechnet die Synchronisation neu und speichert. Unsichere Quelldateien sind im Spurkopf der Zeitleiste mit ⚠ und Rahmen markiert; der Tooltip nennt Datei und Grund.
 
 Tests: `SyncPointTests.cs` mit sechs Tests (synthetische FFmpeg-Medien): Versatz und Drift durch einen bzw. zwei Punkte, Lücke mit Ersatzvorschlag und bestätigtem Ersatz, Bestätigung bleibt bei unveränderter Neuberechnung und verfällt bei geänderter Synchronisation, Tonstream- und Tonquellenwahl, Öffnen und Bestätigen eines Python-Projekts, Tooltip-Text für unsichere Quellen. Der bestätigte Ersatz besteht die Prüfung von `ConcertDraftValidator` (Ticket 16), der dafür jetzt die typisierten Lücken liest. Nach dem Merge von `integration/python-migration`: `dotnet build` 0 Warnungen, `dotnet test` 56/56 grün. Die UI wurde nur gebaut, nicht interaktiv mit libmpv geprüft.
+
+## Offene Punkte (Code-Review, Branch `fix/review-migration`)
+
+- ~~Der Bereich „Synchronisation & Master-Ton“ ist während Analyse, Export und KI-Regie nicht gesperrt; `SetMaster` und `ClearSyncPoints` werfen ungefangen.~~ Behoben: Gemeinsame Sperre über `_busy`, Fehler erscheinen in der Statuszeile.
+- ~~Ein Wechsel der bevorzugten Tonquelle verwirft die manuellen Punkte.~~ Behoben: `sync_settings` bleiben erhalten, die Synchronisation ignoriert nur die Punkte der neuen Zeitbasis. Hinweis: `projects.py` 164–166 des Vorläufers hat die Punkte beim Wechsel geleert; umgesetzt ist die im Review vorgegebene Regel.
+- ~~Automatisch zugeordnete Quellen bieten Ersatzton über ihre ganze Tonspur an.~~ Behoben: Der Bericht speichert die Anker der automatischen Zuordnung; Ersatz gibt es nur zwischen erstem und letztem Anker (`project_sync.py` 166–171).
+- ~~Unsichere Zuordnungen sind nur im Spurkopf markiert (US 9).~~ Behoben: Zusätzlich schraffiert an der Zeitstelle auf der Kameraspur (Videospanne, sonst geschätzte Spanne aus Versatz und Dauer).
+- ~~Die Neu-Synchronisation verwirft Abschnitte, Kürzungen und Regie.~~ Behoben, siehe Ticket 18.
+- Offen: Die UI-Änderungen wurden nur gebaut, nicht interaktiv geprüft.
+- Prüfung nach dem Review: `dotnet build` 0 Warnungen, `dotnet test` 74/74 grün (neue Tests in `ReviewFixTests.cs` und `LegacyProjectTests.cs`).
