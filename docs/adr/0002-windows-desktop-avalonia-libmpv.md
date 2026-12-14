@@ -37,7 +37,7 @@ Leitplanken:
 - [ADR 0001](0001-lokales-browser-studio.md) wird auf **Abgelöst durch ADR 0002** gesetzt.
 - Die Desktop-App entsteht unter `desktop/` als eigenständige .NET-8-Solution (`FamilyVideoStudio.Desktop` + `FamilyVideoStudio.Core` + Unit-Tests).
 - [Ticket 10](../../.scratch/konzert-mvp/issues/10-windows-desktop-avalonia.md) setzt zunächst den nativen Schnitt-Monitor mit `libmpv`-EDL-Wiedergabe, Skia-Zeitleiste (Anfang/Ende/Mitte schneiden, Undo, Musikschutz), Live-Helligkeitsausgleich und FFmpeg-Finalexport für bestehende Projekte um.
-- Das bisherige Python-CLI-/Browser-Studio bleibt vorerst im Repository erhalten, bis auch Projektanlage und Audio-Synchronisation vollständig nativ in der Desktop-App abgedeckt sind.
+- ~~Das bisherige Python-CLI-/Browser-Studio bleibt vorerst im Repository erhalten, bis auch Projektanlage und Audio-Synchronisation vollständig nativ in der Desktop-App abgedeckt sind.~~ Erledigt: Mit dem Abschluss (siehe unten, Ticket 18) ist das Python-Studio entfernt.
 
 ## Abschluss (2026-12-14)
 

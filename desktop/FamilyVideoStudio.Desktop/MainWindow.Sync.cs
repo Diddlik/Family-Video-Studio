@@ -27,7 +27,7 @@ public partial class MainWindow
             MasterBox.Items.Clear();
             SyncSourceBox.Items.Clear();
             GapPanel.Children.Clear();
-            SyncPanel.IsEnabled = _project is not null && !_busy;
+            UpdateSyncPanelLock();
             if (_project is null)
             {
                 RebuildSourceDetails();
@@ -35,6 +35,7 @@ public partial class MainWindow
             }
 
             var sync = _project.Synchronization;
+            ComboBoxItem? firstUncertain = null;
             foreach (var rec in _project.Recordings)
             {
                 var suggested = rec.Id == sync?.SuggestedMaster ? " (Vorschlag)" : "";
@@ -44,23 +45,21 @@ public partial class MainWindow
 
                 foreach (var path in rec.Sources)
                 {
-                    var status = sync?.Recordings.GetValueOrDefault(rec.Id)?.FirstOrDefault(s => s.Path == path)?.Status;
-                    var mark = status == "uncertain" ? "⚠ " : "";
+                    var uncertain = sync?.FindSource(rec.Id, path)?.Status == SyncStatus.Uncertain;
                     var choice = new ComboBoxItem
                     {
-                        Content = $"{mark}{rec.Name} · {Path.GetFileName(path)}",
+                        Content = $"{(uncertain ? "⚠ " : "")}{rec.Name} · {Path.GetFileName(path)}",
                         Tag = new SourceChoice(rec.Id, path),
                     };
                     SyncSourceBox.Items.Add(choice);
+                    if (uncertain) firstUncertain ??= choice;
                     if (previous == choice.Tag as SourceChoice) SyncSourceBox.SelectedItem = choice;
                 }
             }
             if (SyncSourceBox.SelectedItem is null)
             {
                 // Start with the first uncertain file, it most likely needs a sync point.
-                SyncSourceBox.SelectedItem = SyncSourceBox.Items.OfType<ComboBoxItem>()
-                    .FirstOrDefault(i => (i.Content as string)?.StartsWith('⚠') == true)
-                    ?? SyncSourceBox.Items.OfType<ComboBoxItem>().FirstOrDefault();
+                SyncSourceBox.SelectedItem = firstUncertain ?? SyncSourceBox.Items.OfType<ComboBoxItem>().FirstOrDefault();
             }
             RebuildSourceDetails();
             RebuildGapPanel();
@@ -89,10 +88,10 @@ public partial class MainWindow
                 return;
             }
 
-            var report = _project.Synchronization?.Recordings.GetValueOrDefault(choice.RecordingId)?.FirstOrDefault(s => s.Path == choice.Path);
+            var report = _project.Synchronization?.FindSource(choice.RecordingId, choice.Path);
             SyncSourceStatusText.Text = DescribeSource(report, isMaster);
 
-            var setting = _project.SyncSettings?.FirstOrDefault(s => s.Recording == choice.RecordingId && s.Path == choice.Path);
+            var setting = AudioSyncEngine.SettingFor(_project, choice.RecordingId, choice.Path);
             var auto = new ComboBoxItem { Content = "Automatisch (erster)", Tag = null };
             AudioStreamBox.Items.Add(auto);
             AudioStreamBox.SelectedItem = auto;
@@ -117,9 +116,9 @@ public partial class MainWindow
         var rate = Math.Abs(report.Rate - 1.0) > 1e-9 ? $", Drift {(report.Rate - 1.0) * 100:+0.000;−0.000} %" : "";
         var text = report.Status switch
         {
-            "reference" => isMaster ? "Zeitbasis (bevorzugte Tonquelle)." : "Zeitbasis.",
-            "aligned" => $"Automatisch zugeordnet: Versatz {report.OffsetSeconds:0.000} s{rate}.",
-            "manual" => $"Manuell ({report.Anchors?.Count ?? 0} Punkt(e)): Versatz {report.OffsetSeconds:0.000} s{rate}.",
+            SyncStatus.Reference => isMaster ? "Zeitbasis (bevorzugte Tonquelle)." : "Zeitbasis.",
+            SyncStatus.Aligned => $"Automatisch zugeordnet: Versatz {report.OffsetSeconds:0.000} s{rate}.",
+            SyncStatus.Manual => $"Manuell ({report.Anchors?.Count ?? 0} Punkt(e)): Versatz {report.OffsetSeconds:0.000} s{rate}.",
             _ => $"Unsicher: {report.Reason ?? "Keine sichere Zuordnung."}",
         };
         return report.AudioError is { } audioError ? $"{text} Ton: {audioError}" : text;
@@ -185,13 +184,13 @@ public partial class MainWindow
 
     private void ConfirmGapReplacement(string gapId, string candidateId)
     {
-        if (_project is null || _busy) return;
-        var projectId = _project.Id;
+        if (!CanChangeSync) return;
+        var projectId = _project!.Id;
         try
         {
             AudioSyncEngine.ConfirmReplacement(_project, gapId, candidateId);
             _store.SaveAtomic(_project);
-            RefreshAfterSyncChange();
+            RefreshAfterSyncChange(draftChanged: true);
             Announce("Ersatzton bestätigt. Der Master-Ton nutzt jetzt diesen Abschnitt.");
         }
         catch (Exception ex)
@@ -201,11 +200,25 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Sync settings may only change while no analysis, export, AI direction or synchronization runs.</summary>
+    private bool CanChangeSync => _project is not null && !_busy;
+
+    private void UpdateSyncPanelLock() => SyncPanel.IsEnabled = CanChangeSync;
+
     private async void OnMasterSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_populatingSync || _project is null || (MasterBox.SelectedItem as ComboBoxItem)?.Tag is not string id || id == _project.Master)
+        if (_populatingSync || !CanChangeSync || (MasterBox.SelectedItem as ComboBoxItem)?.Tag is not string id || id == _project!.Master)
             return;
-        AudioSyncEngine.SetMaster(_project, id);
+        try
+        {
+            AudioSyncEngine.SetMaster(_project, id);
+        }
+        catch (Exception ex)
+        {
+            Announce(ex.Message, isError: true);
+            RebuildSyncPanel();
+            return;
+        }
         await ResynchronizeAsync("Bevorzugte Tonquelle geändert und neu synchronisiert.");
     }
 
@@ -218,11 +231,11 @@ public partial class MainWindow
 
     private async void OnAudioStreamSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_populatingSync || _project is null || SelectedSyncSource is not { } choice) return;
+        if (_populatingSync || !CanChangeSync || SelectedSyncSource is not { } choice) return;
         var stream = (AudioStreamBox.SelectedItem as ComboBoxItem)?.Tag as int?;
         try
         {
-            AudioSyncEngine.SetAudioStream(_project, choice.RecordingId, choice.Path, stream);
+            AudioSyncEngine.SetAudioStream(_project!, choice.RecordingId, choice.Path, stream);
         }
         catch (Exception ex)
         {
@@ -234,13 +247,13 @@ public partial class MainWindow
 
     private async void OnSetSyncPointClick(object? sender, RoutedEventArgs e)
     {
-        if (_project is null || SelectedSyncSource is not { } choice) return;
+        if (!CanChangeSync || SelectedSyncSource is not { } choice) return;
         if (!TryReadSourceTime(out var sourceSeconds))
         {
             Announce("Gib die Zeit in der Quelldatei in Sekunden ein (z. B. 12,48).", isError: true);
             return;
         }
-        var fps = _project.Synchronization?.Fps ?? 25;
+        var fps = _project!.Synchronization?.Fps ?? ConcertDraftValidator.Fps;
         var projectSeconds = Timeline.PlayheadFrame / (double)fps;
         try
         {
@@ -257,8 +270,16 @@ public partial class MainWindow
 
     private async void OnClearSyncPointsClick(object? sender, RoutedEventArgs e)
     {
-        if (_project is null || SelectedSyncSource is not { } choice) return;
-        AudioSyncEngine.ClearSyncPoints(_project, choice.RecordingId, choice.Path);
+        if (!CanChangeSync || SelectedSyncSource is not { } choice) return;
+        try
+        {
+            AudioSyncEngine.ClearSyncPoints(_project!, choice.RecordingId, choice.Path);
+        }
+        catch (Exception ex)
+        {
+            Announce(ex.Message, isError: true);
+            return;
+        }
         EndSyncComparison();
         await ResynchronizeAsync("Manuelle Synchronpunkte gelöscht und neu synchronisiert.");
     }
@@ -337,12 +358,11 @@ public partial class MainWindow
 
     private async Task ResynchronizeAsync(string successMessage)
     {
-        if (_project is null || _busy) return;
-        var projectId = _project.Id;
+        if (!CanChangeSync) return;
+        var projectId = _project!.Id;
         _busy = true;
         _mpv.Pause();
         UpdateCutButtons();
-        SyncPanel.IsEnabled = false;
         _analysisCts?.Dispose();
         _analysisCts = new CancellationTokenSource();
         try
@@ -353,11 +373,14 @@ public partial class MainWindow
                 AnalysisProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
                 AnalysisProgressText.Text = p.FormatText();
             });
-            await AudioSyncEngine.SynchronizeProjectAsync(_project, progress, _analysisCts.Token);
+            var result = await AudioSyncEngine.SynchronizeProjectAsync(_project, progress, _analysisCts.Token);
             _store.SaveAtomic(_project);
             _busy = false;
-            RefreshAfterSyncChange();
-            Announce(successMessage);
+            RefreshAfterSyncChange(result.DraftChanged);
+            if (result.Discarded.Count == 0)
+                Announce(successMessage);
+            else
+                Announce($"{successMessage} Nicht übernommen: {string.Join(" ", result.Discarded)}", isError: true);
         }
         catch (Exception ex)
         {
@@ -378,11 +401,12 @@ public partial class MainWindow
         }
     }
 
-    private void RefreshAfterSyncChange()
+    private void RefreshAfterSyncChange(bool draftChanged)
     {
         if (_project is null) return;
-        // A new synchronization replaces the draft, so earlier draft snapshots no longer fit.
-        _undoStack.Clear();
+        // Earlier draft snapshots fit only while the draft is unchanged.
+        if (draftChanged)
+            _undoStack.Clear();
         _liveBrightness.Clear();
         if (_project.Draft is { } draft)
             foreach (var (rec, level) in draft.Brightness)

@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private bool _originalBrightness;
     private string? _edlDir;
     private bool _busy;
+    private string? _activeEdlDigest; // draft digest the loaded EDL was built from
 
     public MainWindow() : this(null) { }
 
@@ -322,10 +323,12 @@ public partial class MainWindow : Window
         try
         {
             _activeEdl = MpvEdlBuilder.Build(_project, _skipCuts, blackPath, silencePath);
+            _activeEdlDigest = _project.Draft.Digest;
         }
         catch (ConcertDraftValidationException ex)
         {
             _activeEdl = null;
+            _activeEdlDigest = null;
             _mpv.Pause();
             MonitorHudText.Text = "Vorschau gesperrt: Schnittentwurf ungültig.";
             Announce($"Vorschau gesperrt, der Schnittentwurf ist ungültig: {ex.Message}", isError: true);
@@ -527,6 +530,7 @@ public partial class MainWindow : Window
         UndoBtn.Content = _undoStack.Count > 0 ? $"↩ Rückgängig ({_undoStack.Count})" : "↩ Rückgängig";
         ApplySmartCutBtn.IsEnabled = hasDraft && !_busy;
         RebuildCatalogBtn.IsEnabled = hasDraft && _ollamaOnline && !_busy;
+        UpdateSyncPanelLock();
         UpdateApprovalUi(hasDraft);
     }
 
@@ -548,7 +552,8 @@ public partial class MainWindow : Window
         ApprovalBadge.Text = (approved, lastExport) switch
         {
             (true, not null) => $"Exportiert: {Path.GetFileName(lastExport.Path)}",
-            (true, null) => _project.ExportApproval!.Mode == "incomplete" ? "Unvollständig freigegeben" : "Freigegeben",
+            (true, null) => _project.ExportApproval!.Mode == ApprovalMode.Incomplete ? "Unvollständig freigegeben" : "Freigegeben",
+            _ when !ConcertDraftEngine.IsPreviewChecked(_project) => "Nicht freigegeben · Vorschau abspielen",
             _ => "Nicht freigegeben",
         };
         ApprovalBadge.Foreground = new SolidColorBrush(Color.Parse(approved ? "#9EE0D2" : "#F2C26B"));
@@ -668,7 +673,30 @@ public partial class MainWindow : Window
         Dispatcher.UIThread.Post(() =>
         {
             PlayPauseBtn.Content = paused ? "▶ Abspielen" : "⏸ Pause";
+            if (!paused)
+                MarkPreviewIfCurrent();
         });
+    }
+
+    /// <summary>
+    /// US 28: playing the EDL of the current draft counts as its checked preview. With cuts only the shortened
+    /// version (the one that will be exported) counts.
+    /// </summary>
+    private void MarkPreviewIfCurrent()
+    {
+        if (_project?.Draft is not { } draft || _activeEdl is null || _activeEdlDigest != draft.Digest
+            || ConcertDraftEngine.IsPreviewChecked(_project) || (!_skipCuts && draft.Cuts.Count > 0))
+            return;
+        try
+        {
+            ConcertDraftEngine.MarkPreviewChecked(_project);
+            _store.SaveAtomic(_project);
+            UpdateCutButtons();
+        }
+        catch (Exception ex)
+        {
+            Announce($"Vorschau konnte nicht als geprüft vermerkt werden: {ex.Message}", isError: true);
+        }
     }
 
     private void OnTimelineSeekRequested(int frame)

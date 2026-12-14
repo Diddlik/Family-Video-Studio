@@ -253,6 +253,34 @@ public sealed class ReviewFixTests : IDisposable
         ConcertDraftValidator.Validate(project);
     }
 
+    // ---- US 9: uncertain placements are marked at their time position ----
+
+    [Fact]
+    public void UncertainSpans_UseTheVideoSpanOtherwiseTheEstimate_ClippedToTheTimeline()
+    {
+        var report = new SyncReport
+        {
+            Fps = 25, StartFrame = 0, EndFrame = 250,
+            Recordings = new Dictionary<string, List<SyncSourceReport>>
+            {
+                ["r2"] =
+                [
+                    new SyncSourceReport { SourceIndex = 0, Path = "a.mov", Status = SyncStatus.Aligned, Duration = 4,
+                        Video = new TrackCoverage { StartFrame = 0, EndFrame = 100 } },
+                    new SyncSourceReport { SourceIndex = 1, Path = "b.mov", Status = SyncStatus.Uncertain, Duration = 4,
+                        Video = new TrackCoverage { StartFrame = 100, EndFrame = 140 } },
+                    new SyncSourceReport { SourceIndex = 2, Path = "c.mov", Status = SyncStatus.Uncertain, Duration = 4, OffsetSeconds = 8.0 },
+                    new SyncSourceReport { SourceIndex = 3, Path = "d.mov", Status = SyncStatus.Uncertain, Reason = "Datei fehlt." },
+                ],
+            },
+        };
+
+        var spans = AudioSyncEngine.UncertainSpans(report, "r2");
+
+        Assert.Equal([(100, 140), (200, 250)], spans.Select(s => (s.StartFrame, s.EndFrame)));
+        Assert.Empty(AudioSyncEngine.UncertainSpans(report, "r1"));
+    }
+
     // ---- Models ----
 
     [Fact]

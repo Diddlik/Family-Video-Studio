@@ -298,6 +298,26 @@ public sealed class TimelineControl : Control
                 }
             }
 
+            // Uncertain placements: hatched in warning colour at their (estimated) time position.
+            if (uncertain is not null)
+            {
+                var hatchFill = new SolidColorBrush(Color.FromArgb(45, 0xE0, 0xA0, 0x30));
+                var hatchPen = new Pen(new SolidColorBrush(Color.FromArgb(170, 0xE0, 0xA0, 0x30)), 1.2);
+                foreach (var span in AudioSyncEngine.UncertainSpans(sync, rec.Id))
+                {
+                    var hx1 = FrameToX(span.StartFrame, sync, trackLeft, trackW);
+                    var hx2 = FrameToX(span.EndFrame, sync, trackLeft, trackW);
+                    if (hx2 - hx1 < 1) continue;
+                    var hRect = new Rect(hx1, y + 3, hx2 - hx1, VideoRowHeight - 6);
+                    ctx.DrawRectangle(hatchFill, hatchPen, hRect, 3, 3);
+                    using (ctx.PushClip(hRect))
+                    {
+                        for (var hx = hRect.X - hRect.Height; hx < hRect.Right; hx += 8)
+                            ctx.DrawLine(hatchPen, new Point(hx, hRect.Bottom), new Point(hx + hRect.Height, hRect.Y));
+                    }
+                }
+            }
+
             // Highlight active (on-air) clips on this camera track (reflecting live rolling-edit drag!)
             var activeFill = new SolidColorBrush(baseColor);
             var activePen = new Pen(new SolidColorBrush(Color.FromArgb(225, 255, 255, 255)), 1.3);
@@ -714,16 +734,7 @@ public sealed class TimelineControl : Control
         return sync.StartFrame + (int)Math.Round(ratio * (sync.EndFrame - sync.StartFrame));
     }
 
-    public static string FormatTime(int frame, int fps)
-    {
-        var neg = frame < 0 ? "−" : "";
-        var sec = Math.Abs(frame) / (double)fps;
-        if (sec < 60)
-            return $"{neg}{sec.ToString("0.0", CultureInfo.GetCultureInfo("de-DE"))} s";
-        var mins = (int)(sec / 60);
-        var rem = sec - mins * 60;
-        return $"{neg}{mins}:{rem.ToString("00.0", CultureInfo.GetCultureInfo("de-DE"))}";
-    }
+    public static string FormatTime(int frame, int fps) => TimeFormat.Short(frame, fps);
 
     private static FormattedText MakeText(string text, double size, Color color, FontWeight weight = default) =>
         new(

@@ -520,6 +520,28 @@ public static class AudioSyncEngine
         return lines.Count == 0 ? null : "Unsicher zugeordnet:\n" + string.Join('\n', lines);
     }
 
+    /// <summary>
+    /// Time spans of the uncertain source files of a recording on the timeline: the video span if known, otherwise the
+    /// estimate from the best offset and the file duration. Clipped to the timeline; files without duration are skipped.
+    /// </summary>
+    public static List<FrameSpan> UncertainSpans(SyncReport report, string recordingId)
+    {
+        var spans = new List<FrameSpan>();
+        foreach (var source in report.Recordings.GetValueOrDefault(recordingId) ?? [])
+        {
+            if (source.Status != SyncStatus.Uncertain) continue;
+            var (start, end) = source.Video is { } video
+                ? (video.StartFrame, video.EndFrame)
+                : ((int)Math.Round(source.OffsetSeconds * report.Fps),
+                   (int)Math.Round((source.OffsetSeconds + source.Duration * (source.Rate > 0 ? source.Rate : 1.0)) * report.Fps));
+            start = Math.Max(start, report.StartFrame);
+            end = Math.Min(end, report.EndFrame);
+            if (start < end)
+                spans.Add(new FrameSpan { StartFrame = start, EndFrame = end });
+        }
+        return spans;
+    }
+
     private static MasterAudioSegment ApprovedSegment(MasterAudioGap gap, MasterAudioSegment candidate)
     {
         var segment = candidate.Clone();
