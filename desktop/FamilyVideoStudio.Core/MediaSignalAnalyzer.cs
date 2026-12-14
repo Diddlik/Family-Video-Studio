@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 
 namespace FamilyVideoStudio.Core;
 
@@ -57,6 +59,48 @@ public static class MediaSignalAnalyzer
     private const int AudioBinFrames = 5; // 0.2s at 25fps
     private const int ThumbWidth = 128;
     private const int ThumbHeight = 72;
+
+    /// <summary>Bump when the analysis method changes, so stored results from the old method are ignored.</summary>
+    private const int CacheFormatVersion = 1;
+
+    private sealed record CachedAnalysis(int FormatVersion, MediaSignalAnalysis Analysis);
+
+    public static string CachePath(string projectsDirectory, string projectId) =>
+        Path.Combine(projectsDirectory, $"{projectId}.signal-analysis.json");
+
+    /// <summary>The stored analysis of this project, or null if it is missing, broken or belongs to another synchronization.</summary>
+    public static MediaSignalAnalysis? TryLoadCached(string projectsDirectory, string projectId, string syncDigest)
+    {
+        var path = CachePath(projectsDirectory, projectId);
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var cached = JsonSerializer.Deserialize<CachedAnalysis>(File.ReadAllText(path));
+            return cached is { FormatVersion: CacheFormatVersion } && cached.Analysis.SyncDigest == syncDigest
+                ? cached.Analysis
+                : null;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    public static void SaveCached(string projectsDirectory, string projectId, MediaSignalAnalysis analysis)
+    {
+        Directory.CreateDirectory(projectsDirectory);
+        var path = CachePath(projectsDirectory, projectId);
+        var temp = path + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(new CachedAnalysis(CacheFormatVersion, analysis)), new UTF8Encoding(false));
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) try { File.Delete(temp); } catch (IOException) { }
+        }
+    }
 
     public static async Task<MediaSignalAnalysis> AnalyzeAsync(
         ProjectDocument project,

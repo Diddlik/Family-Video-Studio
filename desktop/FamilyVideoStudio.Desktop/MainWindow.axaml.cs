@@ -1166,10 +1166,15 @@ public partial class MainWindow : Window
 
             if (_cachedAnalysis is null || _cachedAnalysis.SyncDigest != _project.Draft.SyncDigest)
             {
+                _cachedAnalysis = MediaSignalAnalyzer.TryLoadCached(_store.DirectoryPath, _project.Id, _project.Draft.SyncDigest);
+            }
+            if (_cachedAnalysis is null)
+            {
                 AnalysisProgressPanel.IsVisible = true;
                 AnalysisProgressBar.Value = 0;
-                AnalysisProgressText.Text = "Starte Signal-Analyse …";
+                AnalysisProgressText.Text = "Starte Signal-Analyse (nur beim ersten Mal, danach gespeichert) …";
                 _cachedAnalysis = await MediaSignalAnalyzer.AnalyzeAsync(_project, progress, _analysisCts.Token);
+                MediaSignalAnalyzer.SaveCached(_store.DirectoryPath, _project.Id, _cachedAnalysis);
             }
 
             if (wantsAi && selectedModel is not null)

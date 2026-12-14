@@ -27,6 +27,7 @@ Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgeset
 - [12 · Kameraperspektive auf der Zeitleiste schnell tauschen](issues/12-kamerawechsel-zeitleiste.md)
 - [13 · Zeitleiste: Bedienung und Leistung](issues/13-zeitleiste-ui-ux.md)
 - [19 · Audio-Synchronisation auf das Niveau des Python-Vorläufers bringen](issues/19-audio-sync-qualitaet.md)
+- [20 · Signal-Analyse zwischenspeichern](issues/20-signalanalyse-zwischenspeichern.md)
 
 ## Offen, nach Priorität
 
