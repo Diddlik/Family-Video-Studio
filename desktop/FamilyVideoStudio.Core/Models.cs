@@ -242,6 +242,8 @@ public sealed class SyncAnchor
     [JsonPropertyName("correlation")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? Correlation { get; set; }
+
+    public SyncAnchor Clone() => new() { SourceSeconds = SourceSeconds, ProjectSeconds = ProjectSeconds, Correlation = Correlation };
 }
 
 /// <summary>A part of the timeline the preferred audio source does not cover.</summary>

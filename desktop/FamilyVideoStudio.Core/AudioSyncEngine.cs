@@ -11,6 +11,7 @@ public static class AudioSyncEngine
     private const int SampleRate = 8000;
     private const int HopSamples = 160; // 20 ms -> 50 Hz envelope
     private const double EnvelopeRate = SampleRate / (double)HopSamples; // 50.0 Hz
+    private const double FrameSlack = 0.00001; // as FRAME_SLACK in the predecessor
 
     public static async Task<ProjectDocument> CreateAndSynchronizeAsync(
         string name,
@@ -165,7 +166,7 @@ public static class AudioSyncEngine
                     }
                     (offsetSec, rate) = ManualMapping(anchors);
                     result.Status = "manual";
-                    result.Anchors = anchors.Select(a => new SyncAnchor { SourceSeconds = a.SourceSeconds, ProjectSeconds = a.ProjectSeconds }).ToList();
+                    result.Anchors = anchors.Select(a => a.Clone()).ToList();
                 }
                 else
                 {
@@ -190,15 +191,22 @@ public static class AudioSyncEngine
                         continue;
                     }
                     var srcEnv = await ExtractEnvelopeAsync(p.Path, audioStream.Value, ct);
-                    var (matched, autoOffset, autoRate, confidence) = AlignEnvelope(masterEnvelope, srcEnv);
-                    result.OffsetSeconds = autoOffset;
-                    if (!matched)
+                    var alignment = AlignWithEvidence(masterEnvelope, srcEnv);
+                    result.OffsetSeconds = alignment.OffsetSeconds;
+                    if (!alignment.Matched)
                     {
-                        result.Reason = $"Keine eindeutige gemeinsame Tonstelle gefunden (Korrelation {confidence:0.00}).";
+                        result.Reason = $"Keine eindeutige gemeinsame Tonstelle gefunden (Korrelation {alignment.Confidence:0.00}).";
                         continue;
                     }
-                    (offsetSec, rate) = (autoOffset, autoRate);
+                    (offsetSec, rate) = (alignment.OffsetSeconds, alignment.Rate);
                     result.Status = "aligned";
+                    // The matched windows bound the audio evidence; replacement audio is only offered between them.
+                    result.Anchors = [.. new[] { alignment.EvidenceStart, alignment.EvidenceEnd }.Select(local => new SyncAnchor
+                    {
+                        SourceSeconds = Math.Round(local, 6),
+                        ProjectSeconds = Math.Round(offsetSec + rate * local, 6),
+                        Correlation = Math.Round(alignment.Confidence, 3),
+                    })];
                 }
 
                 result.OffsetSeconds = offsetSec;
@@ -284,7 +292,7 @@ public static class AudioSyncEngine
             throw new InvalidOperationException("Synchronpunkte brauchen gültige, nichtnegative Sekundenwerte.");
 
         var setting = SettingFor(project, recordingId, path);
-        var anchors = setting?.Anchors.Select(a => new SyncAnchor { SourceSeconds = a.SourceSeconds, ProjectSeconds = a.ProjectSeconds }).ToList() ?? [];
+        var anchors = setting?.Anchors.Select(a => a.Clone()).ToList() ?? [];
         var point = new SyncAnchor { SourceSeconds = sourceSeconds, ProjectSeconds = projectSeconds };
         var same = anchors.FindIndex(a => Math.Abs(a.SourceSeconds - sourceSeconds) < 1.0 / Fps);
         if (same >= 0)
@@ -425,6 +433,14 @@ public static class AudioSyncEngine
                 }
                 else if (src.Status is "manual" or "aligned")
                 {
+                    if (src.Status == "aligned")
+                    {
+                        // Automatic evidence must bracket the proposed replacement (project_sync.py master_audio_plan).
+                        if (src.Anchors is not { Count: > 0 } anchors) continue;
+                        clip.StartFrame = Math.Max(clip.StartFrame, (int)Math.Ceiling(anchors[0].ProjectSeconds * Fps - FrameSlack));
+                        clip.EndFrame = Math.Min(clip.EndFrame, (int)Math.Floor(anchors[^1].ProjectSeconds * Fps + FrameSlack));
+                        if (clip.EndFrame <= clip.StartFrame) continue;
+                    }
                     var key = string.Join('|', recording, src.SourceIndex, src.Audio.StreamIndex, src.Path,
                         src.OffsetSeconds.ToString("R", CultureInfo.InvariantCulture), src.Rate.ToString("R", CultureInfo.InvariantCulture));
                     alternatives.Add((clip, key));
@@ -536,8 +552,17 @@ public static class AudioSyncEngine
     public static (bool Matched, double OffsetSeconds, double Rate, double Confidence) AlignEnvelope(
         double[] masterEnv, double[] sourceEnv)
     {
+        var result = AlignWithEvidence(masterEnv, sourceEnv);
+        return (result.Matched, result.OffsetSeconds, result.Rate, result.Confidence);
+    }
+
+    private sealed record Alignment(bool Matched, double OffsetSeconds, double Rate, double Confidence, double EvidenceStart = 0, double EvidenceEnd = 0);
+
+    /// <summary>Like <see cref="AlignEnvelope"/>, plus the span in source seconds whose audio windows matched.</summary>
+    private static Alignment AlignWithEvidence(double[] masterEnv, double[] sourceEnv)
+    {
         if (masterEnv.Length < 40 || sourceEnv.Length < 40)
-            return (false, 0.0, 1.0, 0.0);
+            return new(false, 0.0, 1.0, 0.0);
 
         // Pick a central anchor window (up to 25 s) from source to find coarse offset quickly!
         var anchorLen = Math.Min(sourceEnv.Length, (int)(25 * EnvelopeRate));
@@ -547,7 +572,7 @@ public static class AudioSyncEngine
         var minLag = -anchorStart;
         var maxLag = masterEnv.Length - (anchorStart + anchorLen);
         if (maxLag < minLag)
-            return (false, 0.0, 1.0, 0.0);
+            return new(false, 0.0, 1.0, 0.0);
 
         var bestLag = 0;
         var bestCorr = -1.0;
@@ -588,10 +613,12 @@ public static class AudioSyncEngine
         var offsetSec = refinedLag / EnvelopeRate;
         var confident = refinedCorr >= 0.35 && (refinedCorr - Math.Max(0, secondCorr)) >= 0.12;
         if (!confident)
-            return (false, offsetSec, 1.0, refinedCorr);
+            return new(false, offsetSec, 1.0, refinedCorr);
 
         // Optional two-anchor clock-drift refinement on clips >= 60 s.
         var rate = 1.0;
+        var evidenceStart = anchorStart / EnvelopeRate;
+        var evidenceEnd = (anchorStart + anchorLen) / EnvelopeRate;
         if (sourceEnv.Length >= (int)(60 * EnvelopeRate))
         {
             var win = (int)(12 * EnvelopeRate);
@@ -610,12 +637,14 @@ public static class AudioSyncEngine
                     {
                         rate = candidateRate;
                         offsetSec = (earlyPos + earlyLag) / EnvelopeRate - rate * (earlyPos / EnvelopeRate);
+                        evidenceStart = Math.Min(evidenceStart, earlyPos / EnvelopeRate);
+                        evidenceEnd = Math.Max(evidenceEnd, (latePos + win) / EnvelopeRate);
                     }
                 }
             }
         }
 
-        return (true, offsetSec, rate, refinedCorr);
+        return new(true, offsetSec, rate, refinedCorr, evidenceStart, evidenceEnd);
     }
 
     private static (int Lag, double Corr) RefineLocal(double[] master, double[] source, int anchorStart, int len, int centerLag, int radius)

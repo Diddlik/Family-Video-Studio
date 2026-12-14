@@ -148,7 +148,76 @@ public sealed class ReviewFixTests : IDisposable
         Assert.Empty(Directory.GetFiles(Path.Combine(_tempDir, "Exporte"), "*", SearchOption.AllDirectories));
     }
 
+    // ---- Replacement audio from automatically aligned sources only between the first and last audio anchor ----
+
+    [Fact]
+    public async Task AlignedSource_OffersReplacementOnlyBetweenItsAudioAnchors()
+    {
+        var wav = Path.Combine(_tempDir, "konzert.wav");
+        WriteModulatedWav(wav, seconds: 30, sampleRate: 8000, seed: 23);
+        var stage1 = Path.Combine(_tempDir, "Bühne 1.mov");
+        var stage2 = Path.Combine(_tempDir, "Bühne 2.mov");
+        var side = Path.Combine(_tempDir, "Seite.mov");
+        RunFfmpeg(["-f", "lavfi", "-i", "color=red:s=64x48:r=25", "-i", wav, "-t", "26", "-c:v", "mpeg4", "-c:a", "pcm_s16le", stage1]);
+        // The second stage file has no sound: the preferred audio source has a gap from 26 s to 30 s.
+        RunFfmpeg(["-f", "lavfi", "-i", "color=red:s=64x48:r=25", "-t", "4", "-c:v", "mpeg4", stage2]);
+        RunFfmpeg(["-f", "lavfi", "-i", "color=blue:s=64x48:r=25", "-i", wav, "-t", "30", "-c:v", "mpeg4", "-c:a", "pcm_s16le", side]);
+        var project = await AudioSyncEngine.CreateAndSynchronizeAsync("Anker", "konzert", [("Bühne", [stage1, stage2]), ("Seite", [side])]);
+        AudioSyncEngine.SetMaster(project, project.Recordings[0].Id);
+        await AudioSyncEngine.SynchronizeProjectAsync(project);
+
+        var report = project.Synchronization!;
+        var sideSource = report.Recordings[project.Recordings[1].Id][0];
+        Assert.Equal(SyncStatus.Aligned, sideSource.Status);
+        var anchors = sideSource.Anchors!;
+        Assert.True(anchors.Count >= 2);
+        // The audio evidence (central 25 s window) ends near 27.5 s, the side camera's sound runs until 30 s.
+        Assert.InRange(anchors[^1].ProjectSeconds, 27.3, 27.7);
+        var lastAnchorFrame = (int)Math.Floor(anchors[^1].ProjectSeconds * 25 + 1e-5);
+
+        Assert.Equal(750, report.MasterAudio.Gaps[^1].EndFrame);
+        Assert.Empty(report.MasterAudio.Gaps[^1].Candidates);
+        var candidates = report.MasterAudio.Gaps.SelectMany(g => g.Candidates).ToList();
+        Assert.NotEmpty(candidates);
+        Assert.All(candidates, c => Assert.True(c.EndFrame <= lastAnchorFrame, $"Ersatz endet bei {c.EndFrame} nach dem letzten Anker {lastAnchorFrame}."));
+    }
+
     // ---- helpers ----
+
+    private static void WriteModulatedWav(string path, int seconds, int sampleRate, int seed)
+    {
+        var rng = new Random(seed);
+        var totalSamples = seconds * sampleRate;
+        var chunkSamples = sampleRate / 25;
+        var pcm = new byte[totalSamples * 2];
+        for (var c = 0; c < totalSamples / chunkSamples; c++)
+        {
+            var amp = rng.Next(200, 26000);
+            for (var i = 0; i < chunkSamples; i++)
+            {
+                var val = (short)rng.Next(-amp, amp);
+                var idx = (c * chunkSamples + i) * 2;
+                pcm[idx] = (byte)(val & 0xFF);
+                pcm[idx + 1] = (byte)((val >> 8) & 0xFF);
+            }
+        }
+        using var fs = File.Create(path);
+        using var bw = new BinaryWriter(fs);
+        bw.Write("RIFF"u8);
+        bw.Write(36 + pcm.Length);
+        bw.Write("WAVE"u8);
+        bw.Write("fmt "u8);
+        bw.Write(16);
+        bw.Write((short)1);
+        bw.Write((short)1);
+        bw.Write(sampleRate);
+        bw.Write(sampleRate * 2);
+        bw.Write((short)2);
+        bw.Write((short)16);
+        bw.Write("data"u8);
+        bw.Write(pcm.Length);
+        bw.Write(pcm);
+    }
 
     private (string Cam1, string Cam2) WriteCameras()
     {
