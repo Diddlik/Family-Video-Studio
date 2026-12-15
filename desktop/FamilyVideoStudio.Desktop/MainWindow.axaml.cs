@@ -577,6 +577,8 @@ public partial class MainWindow : Window
         ApproveBtn.Content = hasGaps ? "Als unvollständig freigeben" : "Geprüfte Fassung freigeben";
         ApproveBtn.IsEnabled = hasDraft && !approved && !_busy;
         ExportBtn.IsEnabled = approved && !_busy;
+        SaveAsBtn.IsEnabled = _project is not null && !_busy;
+        VersionsBtn.IsEnabled = _project is not null && !_busy;
 
         if (!hasDraft)
         {
@@ -1301,23 +1303,14 @@ public partial class MainWindow : Window
         _busy = true;
         UpdateCutButtons();
         _project.ExportSettings = settings;
-        _analysisCts?.Dispose();
-        _analysisCts = new CancellationTokenSource();
         var started = DateTime.Now;
-        AnalysisProgressPanel.IsVisible = true;
-        AnalysisProgressBar.Value = 0;
-        AnalysisProgressText.Text = "Export startet …";
+        var window = new ExportProgressWindow(settings);
+        var shown = window.ShowDialog(this); // modal: the whole program is locked until the export ends
         Announce($"Export {settings.Width}×{settings.Height} ({settings.EncoderName}) wird aus den Originalen gerendert …");
         try
         {
-            var progress = new Progress<ExportProgress>(p =>
-            {
-                AnalysisProgressBar.Value = p.Percent;
-                var elapsed = DateTime.Now - started;
-                var left = p.Done > 0 ? TimeSpan.FromSeconds(elapsed.TotalSeconds * (p.Total - p.Done) / p.Done) : (TimeSpan?)null;
-                AnalysisProgressText.Text = $"Export {p.Percent:0} % · {p.Text}" + (left is { } l ? $" · noch ca. {(int)l.TotalMinutes} min {l.Seconds:00} s" : "");
-            });
-            var info = await ConcertExporter.ExportMp4Async(_project, _store.DirectoryPath, settings, progress, _analysisCts.Token);
+            var progress = new Progress<ExportProgress>(window.Report);
+            var info = await ConcertExporter.ExportMp4Async(_project, _store.DirectoryPath, settings, progress, window.Cancellation.Token);
             _store.SaveAtomic(_project);
             var took = DateTime.Now - started;
             Announce($"Export fertig nach {(int)took.TotalMinutes} min {took.Seconds:00} s: {info.Path}");
@@ -1333,9 +1326,8 @@ public partial class MainWindow : Window
         }
         finally
         {
-            AnalysisProgressPanel.IsVisible = false;
-            _analysisCts?.Dispose();
-            _analysisCts = null;
+            window.Finish();
+            await shown;
             _busy = false;
             UpdateCutButtons();
         }

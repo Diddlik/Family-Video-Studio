@@ -35,6 +35,8 @@
           <Button x:Name="NewProjectBtn" Content="+ Neues Projekt" Classes="accent" Click="OnNewProjectClick" />
           <Button x:Name="PickFolderBtn" Content="Ordner …" Click="OnPickFolderClick" />
           <Button x:Name="RefreshBtn" Content="Aktualisieren" Click="OnRefreshProjectsClick" />
+          <Button x:Name="SaveAsBtn" Content="Speichern unter …" IsEnabled="False" Click="OnSaveAsClick" />
+          <Button x:Name="VersionsBtn" Content="Versionen …" IsEnabled="False" Click="OnVersionsClick" />
           <Button x:Name="ApproveBtn" Content="Geprüfte Fassung freigeben" IsEnabled="False" Click="OnApproveClick" />
           <Button x:Name="ExportBtn" Content="Exportieren …" IsEnabled="False" Click="OnExportClick" />
         </StackPanel>

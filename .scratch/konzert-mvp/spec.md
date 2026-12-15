@@ -29,6 +29,7 @@ Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgeset
 - [19 · Audio-Synchronisation auf das Niveau des Python-Vorläufers bringen](issues/19-audio-sync-qualitaet.md)
 - [20 · Signal-Analyse zwischenspeichern](issues/20-signalanalyse-zwischenspeichern.md)
 - [21 · Erweiterter Export: Auflösung, Codec, Qualität](issues/21-export-einstellungen.md)
+- [22 · Speichern unter, Versionen und gesperrte App beim Export](issues/22-versionen-speichern-unter.md)
 
 ## Offen, nach Priorität
 
