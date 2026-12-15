@@ -301,11 +301,39 @@ public sealed class ExportApprovalTests : IDisposable
         Assert.Equal(before, project.Draft.Digest);
     }
 
-    private static int CenterLuma(string path, double seconds)
+    [Fact]
+    public async Task AnimatedTitle_MovesInTheExport()
+    {
+        var project = Project(masterAudioEnd: 150);
+        var title = new TitleSpan
+        {
+            Text = "████", StartFrame = 0, EndFrame = 150,
+            Style = new TitleStyle { Size = 160, Color = "#FFFFFF", Outline = 0, Shadow = 0, FadeInMs = 0, FadeOutMs = 0 },
+            Keyframes =
+            [
+                new TitleKeyframe { OffsetMs = 1000, X = 0.2, Easing = TitleKeyframe.Linear },
+                new TitleKeyframe { OffsetMs = 5000, X = 0.8, Easing = TitleKeyframe.Linear },
+            ],
+        };
+        ConcertDraftEngine.SetTitles(project, [title]);
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+
+        var info = await ConcertExporter.ExportMp4Async(project, _tempDir, ExportSettings.Legacy(320, 180));
+
+        Assert.True(Luma(info.Path, 0.5, 64, 90) > 200, "Am Anfang steht der Block links.");
+        Assert.True(Luma(info.Path, 0.5, 256, 90) < 130);
+        Assert.True(Luma(info.Path, 5.5, 256, 90) > 200, "Am Ende steht er rechts.");
+        Assert.True(Luma(info.Path, 5.5, 64, 90) < 130);
+    }
+
+    private static int CenterLuma(string path, double seconds) => Luma(path, seconds, 160, 90);
+
+    private static int Luma(string path, double seconds, int x, int y)
     {
         var psi = new ProcessStartInfo("ffmpeg") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in new[] { "-v", "error", "-ss", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "-i", path,
-                     "-frames:v", "1", "-vf", "crop=2:2:159:89,format=gray", "-f", "rawvideo", "-" })
+                     "-frames:v", "1", "-vf", $"crop=2:2:{x - 1}:{y - 1},format=gray", "-f", "rawvideo", "-" })
             psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         using var ms = new MemoryStream();

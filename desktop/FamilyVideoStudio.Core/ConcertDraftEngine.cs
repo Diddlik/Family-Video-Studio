@@ -761,10 +761,27 @@ public static class ConcertDraftEngine
             var s = t.Style;
             if (s.Size is < 8 or > 400 || s.Outline is < 0 or > 60 || s.Shadow is < 0 or > 40
                 || s.FadeInMs is < 0 or > 10_000 || s.FadeOutMs is < 0 or > 10_000
-                || s.Align is not ("left" or "center" or "right") || string.IsNullOrWhiteSpace(s.Font))
+                || s.Align is not ("left" or "center" or "right") || string.IsNullOrWhiteSpace(s.Font)
+                || !ValidState(new TitleState(s.X, s.Y, s.Scale, s.Opacity, s.Rotation)))
                 throw new InvalidOperationException("Der Titelstil enthält ungültige Werte.");
+            if (t.Keyframes is { } keys)
+            {
+                var durationMs = (t.EndFrame - t.StartFrame) * 1000 / report.Fps;
+                for (var i = 0; i < keys.Count; i++)
+                {
+                    var k = keys[i];
+                    if (k.OffsetMs < 0 || k.OffsetMs > durationMs || (i > 0 && k.OffsetMs <= keys[i - 1].OffsetMs)
+                        || k.Easing is not (TitleKeyframe.Linear or TitleKeyframe.Smooth) || !ValidState(k.State))
+                        throw new InvalidOperationException("Ein Keyframe des Titels liegt außerhalb des Titels oder hat ungültige Werte.");
+                }
+                if (keys.Count == 0) t.Keyframes = null;
+            }
         }
     }
+
+    private static bool ValidState(TitleState s) =>
+        s.X is >= -0.5 and <= 1.5 && s.Y is >= -0.5 and <= 1.5 && s.Scale is >= 0.05 and <= 10
+        && s.Opacity is >= 0 and <= 1 && s.Rotation is >= -720 and <= 720;
 
     internal static void FinalizeDraft(ProjectDocument project, DraftDocument draft, SyncReport report)
     {

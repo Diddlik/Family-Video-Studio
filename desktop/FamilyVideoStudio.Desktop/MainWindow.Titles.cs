@@ -26,12 +26,26 @@ public partial class MainWindow
     private CheckBox _titleBold = null!, _titleItalic = null!, _titleBox = null!;
     private Slider _titleX = null!, _titleY = null!, _titleBoxOpacity = null!;
     private TextBlock _titleTiming = null!;
+    private Slider _titleScale = null!, _titleOpacity = null!, _titleRotation = null!;
+    private WrapPanel _keyframeList = null!;
+    private ComboBox _keyframeEasing = null!;
+    private TextBlock _keyframeHint = null!;
+    private Button _keyframeDelete = null!;
+    private readonly DispatcherTimer _titlePlayheadTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private int _titlePanelFrame = int.MinValue;
 
     private void InitializeTitles()
     {
         Timeline.TitleCreateRequested += CreateTitleAt;
         Timeline.TitleSelected += ShowTitlePanel;
-        Timeline.TitleMoved += (id, start, end) => EditTitle(id, t => { t.StartFrame = start; t.EndFrame = end; }, "Titel verschoben.");
+        Timeline.TitleMoved += (id, start, end) => EditTitle(id, t => MoveTitle(t, start, end), "Titel verschoben.");
+        // Animated titles: the panel shows the values at the playhead, so it follows the playhead.
+        _titlePlayheadTimer.Tick += (_, _) =>
+        {
+            if (!TitlePanelHost.IsVisible || _titleCommitTimer.IsEnabled || Timeline.PlayheadFrame == _titlePanelFrame) return;
+            if (_project?.Draft?.Titles?.FirstOrDefault(t => t.Id == _panelTitleId) is { } title) ShowTitleState(title);
+        };
+        _titlePlayheadTimer.Start();
         _titleCommitTimer.Tick += (_, _) => { _titleCommitTimer.Stop(); CommitTitlePanel(); };
         BuildTitlePanel();
     }
@@ -123,6 +137,161 @@ public partial class MainWindow
         return true;
     }
 
+    /// <summary>
+    /// Moves or resizes a title. Keyframes keep their moment in the concert: moving the whole title takes them along,
+    /// moving only its start keeps them where they are; keyframes that fall outside are dropped.
+    /// </summary>
+    private void MoveTitle(TitleSpan t, int start, int end)
+    {
+        var fps = _project?.Synchronization?.Fps ?? 25;
+        var length = end - start;
+        var resizedAtStart = length != t.EndFrame - t.StartFrame && start != t.StartFrame;
+        if (t.Keyframes is { } keys && resizedAtStart)
+        {
+            var shiftMs = (start - t.StartFrame) * 1000 / fps;
+            t.Keyframes = keys.Select(k => k with { OffsetMs = k.OffsetMs - shiftMs }).ToList();
+        }
+        t.StartFrame = start;
+        t.EndFrame = end;
+        if (t.Keyframes is { } kept)
+        {
+            var durationMs = length * 1000 / fps;
+            kept.RemoveAll(k => k.OffsetMs < 0 || k.OffsetMs > durationMs);
+            if (kept.Count == 0) t.Keyframes = null;
+        }
+    }
+
+    /// <summary>The playhead as milliseconds into the title, held to the title.</summary>
+    private int TitleOffsetMs(TitleSpan t)
+    {
+        var fps = _project?.Synchronization?.Fps ?? 25;
+        var frame = Math.Clamp(Timeline.PlayheadFrame, t.StartFrame, t.EndFrame);
+        return (frame - t.StartFrame) * 1000 / fps;
+    }
+
+    private void SeekTo(int frame)
+    {
+        Timeline.PlayheadFrame = frame;
+        OnTimelineSeekRequested(frame);
+    }
+
+    /// <summary>Fills the animatable fields with the values at the playhead and lists the keyframes.</summary>
+    private void ShowTitleState(TitleSpan title)
+    {
+        if (_project?.Synchronization is not { } sync) return;
+        _titlePanelFrame = Timeline.PlayheadFrame;
+        var offset = TitleOffsetMs(title);
+        var state = title.StateAt(offset);
+        var wasLoading = _titleLoading;
+        _titleLoading = true;
+        _titleX.Value = state.X * 100;
+        _titleY.Value = state.Y * 100;
+        _titleScale.Value = state.Scale * 100;
+        _titleOpacity.Value = state.Opacity * 100;
+        _titleRotation.Value = state.Rotation;
+
+        _keyframeList.Children.Clear();
+        var atPlayhead = title.Keyframes?.FirstOrDefault(k => k.OffsetMs == offset);
+        foreach (var k in title.Keyframes ?? [])
+        {
+            var frame = title.StartFrame + (int)Math.Round(k.OffsetMs * sync.Fps / 1000.0);
+            var button = new Button { Content = $"◆ {k.OffsetMs / 1000.0:0.0} s", Padding = new Thickness(6, 2), FontSize = 11, Margin = new Thickness(0, 0, 4, 4) };
+            if (k == atPlayhead) button.Classes.Add("active-toggle");
+            button.Click += (_, _) => SeekTo(frame);
+            _keyframeList.Children.Add(button);
+        }
+        _keyframeEasing.IsEnabled = atPlayhead is not null;
+        _keyframeEasing.SelectedIndex = atPlayhead?.Easing == TitleKeyframe.Linear ? 1 : 0;
+        _keyframeDelete.IsEnabled = atPlayhead is not null;
+        _keyframeHint.Text = title.IsAnimated
+            ? (Timeline.PlayheadFrame < title.StartFrame || Timeline.PlayheadFrame > title.EndFrame
+                ? "Abspielkopf steht außerhalb des Titels. Änderungen setzen einen Keyframe am nächsten Titelrand."
+                : "Animiert: Änderungen an Position, Größe, Deckkraft und Drehung setzen einen Keyframe am Abspielkopf.")
+            : "Ohne Keyframes steht der Titel still. „◆ Keyframe“ startet eine Animation am Abspielkopf.";
+        _titleLoading = wasLoading;
+    }
+
+    private void AddKeyframeAtPlayhead()
+    {
+        if (_panelTitleId is not { } id) return;
+        CommitPendingTitleEdit();
+        EditTitle(id, t =>
+        {
+            var offset = TitleOffsetMs(t);
+            t.SetStateAt(offset, t.StateAt(offset), addKeyframe: true);
+        }, "Keyframe gesetzt. Verschiebe den Abspielkopf und ändere Position, Größe, Deckkraft oder Drehung für den nächsten.");
+    }
+
+    private void DeleteKeyframeAtPlayhead()
+    {
+        if (_panelTitleId is not { } id) return;
+        EditTitle(id, t =>
+        {
+            var offset = TitleOffsetMs(t);
+            var s = t.StateAt(offset);
+            t.Keyframes?.RemoveAll(k => k.OffsetMs == offset);
+            if (t.Keyframes is { Count: 0 })
+            {
+                // Without keyframes the title stays as it looked at that moment.
+                t.Keyframes = null;
+                t.Style = t.Style with { X = s.X, Y = s.Y, Scale = s.Scale, Opacity = s.Opacity, Rotation = s.Rotation };
+            }
+        }, "Keyframe gelöscht.");
+    }
+
+    private void ClearKeyframes()
+    {
+        if (_panelTitleId is not { } id) return;
+        EditTitle(id, t =>
+        {
+            // The title stays as it looks at the playhead.
+            var s = t.StateAt(TitleOffsetMs(t));
+            t.Keyframes = null;
+            t.Style = t.Style with { X = s.X, Y = s.Y, Scale = s.Scale, Opacity = s.Opacity, Rotation = s.Rotation };
+        }, "Alle Keyframes entfernt; der Titel steht jetzt still.");
+    }
+
+    private void JumpKeyframe(int direction)
+    {
+        if (_project?.Draft?.Titles?.FirstOrDefault(t => t.Id == _panelTitleId) is not { Keyframes: { } keys } title
+            || _project.Synchronization is not { } sync) return;
+        var frames = keys.Select(k => title.StartFrame + (int)Math.Round(k.OffsetMs * sync.Fps / 1000.0)).ToList();
+        int? target = direction > 0
+            ? frames.Where(f => f > Timeline.PlayheadFrame).Cast<int?>().FirstOrDefault()
+            : frames.Where(f => f < Timeline.PlayheadFrame).Cast<int?>().LastOrDefault();
+        if (target is int frame) SeekTo(frame);
+    }
+
+    private async void OnPlaceTitleClick()
+    {
+        CommitPendingTitleEdit();
+        if (_project?.Draft?.Titles?.FirstOrDefault(t => t.Id == _panelTitleId) is not { } title || _project.Synchronization is not { } sync) return;
+        _mpv.Pause();
+        var inside = Timeline.PlayheadFrame >= title.StartFrame && Timeline.PlayheadFrame <= title.EndFrame;
+        var frame = Math.Clamp(Timeline.PlayheadFrame, title.StartFrame, title.EndFrame - 1);
+        // The still shows the camera the film shows at that moment (or the original camera inside a cut).
+        var clips = _project.Draft.Video.Any(c => c.StartFrame <= frame && frame < c.EndFrame)
+            ? _project.Draft.Video
+            : ConcertDraftEngine.UncutVideo(_project);
+        var clip = clips.FirstOrDefault(c => c.StartFrame <= frame && frame < c.EndFrame);
+        Avalonia.Media.Imaging.Bitmap? still = null;
+        try
+        {
+            var jpeg = await FrameGrabber.GrabRecordingFrameJpegAsync(_project, clip?.Recording, clip?.SourceIndex, clip?.StreamIndex, frame,
+                clip?.Recording is { } rec ? _project.Draft.Brightness.GetValueOrDefault(rec) : 0, width: 960);
+            if (jpeg is not null) still = new Avalonia.Media.Imaging.Bitmap(new MemoryStream(jpeg));
+        }
+        catch
+        {
+            // Placing also works on black.
+        }
+        var window = new PlaceTitleWindow(title, TitleOffsetMs(title), TimelineControl.FormatTime(frame, sync.Fps), still, inside);
+        await window.ShowDialog(this);
+        if (window.Result is not { } state || _panelTitleId != title.Id) return;
+        EditTitle(title.Id, t => t.SetStateAt(TitleOffsetMs(t), state, window.AsKeyframe),
+            window.AsKeyframe ? "Keyframe gesetzt." : "Titel platziert.");
+    }
+
     // ---- Title panel ----
 
     private void ShowTitlePanel(string? id)
@@ -150,12 +319,11 @@ public partial class MainWindow
         _titleBoxColor.Text = s.BoxColor;
         _titleBoxOpacity.Value = s.BoxOpacity * 100;
         _titleAlign.SelectedIndex = s.Align switch { "left" => 0, "right" => 2, _ => 1 };
-        _titleX.Value = s.X * 100;
-        _titleY.Value = s.Y * 100;
         _titleFadeIn.Value = s.FadeInMs / 1000m;
         _titleFadeOut.Value = s.FadeOutMs / 1000m;
         _titleTiming.Text = $"{TimelineControl.FormatTime(title.StartFrame, sync.Fps)} – {TimelineControl.FormatTime(title.EndFrame, sync.Fps)} " +
                             $"({(title.EndFrame - title.StartFrame) / (double)sync.Fps:0.0} s, Konzertzeit)";
+        ShowTitleState(title);
         _titleLoading = false;
     }
 
@@ -197,14 +365,25 @@ public partial class MainWindow
             BoxColor = Hex(_titleBoxColor.Text, current.Style.BoxColor),
             BoxOpacity = _titleBoxOpacity.Value / 100,
             Align = _titleAlign.SelectedIndex switch { 0 => "left", 2 => "right", _ => "center" },
-            X = Math.Round(_titleX.Value / 100, 4),
-            Y = Math.Round(_titleY.Value / 100, 4),
             FadeInMs = (int)((_titleFadeIn.Value ?? 0) * 1000),
             FadeOutMs = (int)((_titleFadeOut.Value ?? 0) * 1000),
         };
         var text = string.IsNullOrWhiteSpace(_titleText.Text) ? current.Text : _titleText.Text!;
-        if (style == current.Style && text == current.Text) return;
-        EditTitle(id, t => { t.Text = text; t.Style = style; }, "Titel geändert.");
+        var offset = TitleOffsetMs(current);
+        var shown = current.StateAt(offset);
+        var state = new TitleState(
+            Math.Round(_titleX.Value / 100, 4), Math.Round(_titleY.Value / 100, 4), Math.Round(_titleScale.Value / 100, 3),
+            Math.Round(_titleOpacity.Value / 100, 3), Math.Round(_titleRotation.Value, 1));
+        static bool Near(double a, double b) => Math.Abs(a - b) < 0.0006;
+        var stateChanged = !(Near(state.X, shown.X) && Near(state.Y, shown.Y) && Near(state.Scale, shown.Scale)
+                             && Near(state.Opacity, shown.Opacity) && Math.Abs(state.Rotation - shown.Rotation) < 0.06);
+        if (style == current.Style && text == current.Text && !stateChanged) return;
+        EditTitle(id, t =>
+        {
+            t.Text = text;
+            t.Style = style;
+            if (stateChanged) t.SetStateAt(offset, state, addKeyframe: t.IsAnimated);
+        }, stateChanged && current.IsAnimated ? "Keyframe am Abspielkopf gesetzt." : "Titel geändert.");
     }
 
     private void ApplyTitlePreset(int index)
@@ -252,8 +431,14 @@ public partial class MainWindow
         _titleBoxColor = HexBox();
         _titleBoxOpacity = Percent();
         _titleAlign = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "Links", "Mitte", "Rechts" } };
-        _titleX = Percent();
-        _titleY = Percent();
+        _titleX = new Slider { Minimum = -50, Maximum = 150, SmallChange = 1, LargeChange = 5 };
+        _titleY = new Slider { Minimum = -50, Maximum = 150, SmallChange = 1, LargeChange = 5 };
+        _titleScale = new Slider { Minimum = 5, Maximum = 400, SmallChange = 1, LargeChange = 10 };
+        _titleOpacity = Percent();
+        _titleRotation = new Slider { Minimum = -180, Maximum = 180, SmallChange = 1, LargeChange = 15 };
+        _keyframeList = new WrapPanel();
+        _keyframeEasing = new ComboBox { ItemsSource = new[] { "Weich", "Linear" }, SelectedIndex = 0, FontSize = 11, MinWidth = 86 };
+        _keyframeHint = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#8B949E")), TextWrapping = TextWrapping.Wrap };
         _titleFadeIn = Number(0, 10, 0.1m, "0.0 s");
         _titleFadeOut = Number(0, 10, 0.1m, "0.0 s");
         _titleTiming = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#8B949E")), TextWrapping = TextWrapping.Wrap };
@@ -269,8 +454,42 @@ public partial class MainWindow
             t.TextChanged += (_, _) => OnTitleFieldChanged();
         foreach (var c in new[] { _titleBold, _titleItalic, _titleBox })
             c.IsCheckedChanged += (_, _) => OnTitleFieldChanged();
-        foreach (var s in new[] { _titleX, _titleY, _titleBoxOpacity })
+        foreach (var s in new[] { _titleX, _titleY, _titleBoxOpacity, _titleScale, _titleOpacity, _titleRotation })
             s.ValueChanged += (_, _) => OnTitleFieldChanged();
+        _keyframeEasing.SelectionChanged += (_, _) =>
+        {
+            if (_titleLoading || _panelTitleId is not { } kid) return;
+            var easing = _keyframeEasing.SelectedIndex == 1 ? TitleKeyframe.Linear : TitleKeyframe.Smooth;
+            EditTitle(kid, t =>
+            {
+                var offset = TitleOffsetMs(t);
+                var i = t.Keyframes?.FindIndex(k => k.OffsetMs == offset) ?? -1;
+                if (i >= 0) t.Keyframes![i] = t.Keyframes[i] with { Easing = easing };
+            }, "Kurve des Keyframes geändert.");
+        };
+        Button Small(string content, Action action, string? tip = null)
+        {
+            var b = new Button { Content = content, Padding = new Thickness(7, 3), FontSize = 11 };
+            b.Click += (_, _) => action();
+            if (tip is not null) ToolTip.SetTip(b, tip);
+            return b;
+        }
+        var place = Small("✥ Platzieren …", OnPlaceTitleClick, "Auf einem Standbild ziehen, skalieren und drehen");
+        place.Classes.Add("accent");
+        _keyframeDelete = Small("Keyframe löschen", DeleteKeyframeAtPlayhead);
+        var keyframeTools = new WrapPanel
+        {
+            Children =
+            {
+                Small("◆ Keyframe", AddKeyframeAtPlayhead, "Keyframe am Abspielkopf mit den aktuellen Werten"),
+                Small("◀", () => JumpKeyframe(-1), "Zum vorigen Keyframe"),
+                Small("▶", () => JumpKeyframe(1), "Zum nächsten Keyframe"),
+                _keyframeEasing,
+                _keyframeDelete,
+                Small("Alle entfernen", ClearKeyframes),
+            },
+        };
+        foreach (var c in keyframeTools.Children) c.Margin = new Thickness(0, 0, 4, 4);
 
         var toPlayhead = new Button { Content = "An Abspielkopf", Padding = new Thickness(8, 3), FontSize = 11 };
         toPlayhead.Click += (_, _) =>
@@ -312,8 +531,16 @@ public partial class MainWindow
                 _titleBox,
                 Row("Kasten", Pair(_titleBoxColor, _titleBoxOpacity.WithWidth(110))),
                 Row("Ausrichtung", _titleAlign),
+                new TextBlock { Text = "BEWEGUNG", FontSize = 10.5, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#C084FC")), Margin = new Thickness(0, 4, 0, 0) },
+                place,
                 Row("Waagerecht", _titleX),
                 Row("Senkrecht", _titleY),
+                Row("Größe %", _titleScale),
+                Row("Deckkraft", _titleOpacity),
+                Row("Drehung °", _titleRotation),
+                keyframeTools,
+                _keyframeList,
+                _keyframeHint,
                 Row("Einblenden", _titleFadeIn),
                 Row("Ausblenden", _titleFadeOut),
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { toPlayhead, delete } },
