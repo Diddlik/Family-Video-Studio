@@ -193,6 +193,7 @@ public partial class MainWindow
             $"Clip bei {TimelineControl.FormatTime(frame, _project.Synchronization.Fps)} geteilt.",
             focusFrame: frame);
         items.Add(split);
+        items.AddRange(TransitionMenuItems(frame));
 
         var menu = new ContextMenu { ItemsSource = items };
         Timeline.ContextMenu = menu;

@@ -65,6 +65,10 @@ public sealed class TimelineControl : Control
     private static readonly ImmutableSolidColorBrush AccentProgramBrush = Solid("#2EA08A");
     private static readonly ImmutableSolidColorBrush AccentAudioBrush = Solid("#2DA47A");
     private static readonly ImmutableSolidColorBrush AccentTitleBrush = Solid("#C084FC");
+    private static readonly IBrush TransitionBrush = new ImmutableSolidColorBrush(Color.FromArgb(150, 255, 255, 255));
+    private static readonly IBrush TransitionExceptionBrush = new ImmutableSolidColorBrush(Color.FromArgb(190, 0xFB, 0xBF, 0x24));
+    private static readonly IPen TransitionPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(200, 20, 24, 32)), 1);
+    private List<PlannedTransition> _transitions = [];
     private static readonly ImmutableSolidColorBrush TitleRowBrush = Solid("#14111C");
     private static readonly ImmutableSolidColorBrush TitleClipBrush = Solid("#6D3FA8");
     private static readonly ImmutableSolidColorBrush TitleHiddenBrush = new ImmutableSolidColorBrush(Color.FromArgb(90, 0x6D, 0x3F, 0xA8));
@@ -274,6 +278,8 @@ public sealed class TimelineControl : Control
                 _uncertainText[id] = AudioSyncEngine.DescribeUncertainSources(sync, id);
                 _uncertainSpans[id] = _uncertainText[id] is null ? [] : AudioSyncEngine.UncertainSpans(sync, id).ToList();
             }
+            try { _transitions = TransitionPlanner.Plan(project); }
+            catch { _transitions = []; }
             _videoSorted = TimelineCulling.IsSortedAndDisjoint(draft.Video, c => c.StartFrame, c => c.EndFrame);
             _audioSorted = TimelineCulling.IsSortedAndDisjoint(draft.Audio, c => c.StartFrame, c => c.EndFrame);
             _cutsSorted = TimelineCulling.IsSortedAndDisjoint(draft.Cuts, c => c.StartFrame, c => c.EndFrame);
@@ -514,6 +520,19 @@ public sealed class TimelineControl : Control
                     ctx.DrawText(Text(RecordingName(clip.Recording) ?? "Lücke", 10.5, WhiteBrush, FontWeight.SemiBold), new Point(rect.X + 4, rect.Y + 3));
             }
         }
+        // Transitions: where the pictures blend (white: project rule, amber: exception for this cut point).
+        foreach (var t in _transitions)
+        {
+            var brush = t.Exception ? TransitionExceptionBrush : TransitionBrush;
+            var b = t.Boundary;
+            if (b.Kind == BoundaryKind.CameraChange)
+                DrawTransition(ctx, b.Frame - t.Half, b.Frame + t.Half, y, brush);
+            else
+            {
+                DrawTransition(ctx, b.Frame - t.Half, b.Frame, y, brush);
+                DrawTransition(ctx, b.NextFrame, b.NextFrame + t.Half, y, brush);
+            }
+        }
         y += ProgramRowHeight + RowGap;
 
         // 3. One track per camera (V1, V2, ...)
@@ -681,6 +700,14 @@ public sealed class TimelineControl : Control
         _titleDragId == t.Id && _dragMode is DragMode.TitleMove or DragMode.TitleStart or DragMode.TitleEnd
             ? _titlePreview
             : (t.StartFrame, t.EndFrame);
+
+    private void DrawTransition(DrawingContext ctx, int start, int end, double y, IBrush brush)
+    {
+        if (SpanRect(start, end, y + 2, ProgramRowHeight - 4, 4) is not { } r) return;
+        ctx.FillRectangle(brush, r);
+        ctx.DrawLine(TransitionPen, r.TopLeft, r.BottomRight);
+        ctx.DrawLine(TransitionPen, r.BottomLeft, r.TopRight);
+    }
 
     private void DrawTitleRow(DrawingContext ctx, DraftDocument draft, double y, double totalW)
     {

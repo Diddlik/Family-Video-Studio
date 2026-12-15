@@ -587,6 +587,7 @@ public partial class MainWindow : Window
         VersionsBtn.IsEnabled = _project is not null && !_busy;
         IntroCardBtn.IsEnabled = hasDraft && !_busy;
         OutroCardBtn.IsEnabled = hasDraft && !_busy;
+        TransitionsBtn.IsEnabled = hasDraft && !_busy;
 
         if (!hasDraft)
         {

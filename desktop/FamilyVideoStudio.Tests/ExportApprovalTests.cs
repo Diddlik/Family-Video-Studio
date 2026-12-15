@@ -407,6 +407,97 @@ public sealed class ExportApprovalTests : IDisposable
         Assert.NotEqual(path, CardPreviewRenderer.FileFor(project, new TitleCard { Text = "anders", Background = TitleCard.BackgroundColor, Color = "#FFFFFF", DurationMs = 2000, FadeMs = 400 }, true, dir));
     }
 
+    private static TransitionSpec Spec(string kind, int ms = 1000, string direction = "left") => new() { Kind = kind, DurationMs = ms, Direction = direction };
+
+    [Fact]
+    public void TransitionPlan_FindsCameraChangesAndCuts_ShortensAndDropsStaleExceptions()
+    {
+        var project = Project(masterAudioEnd: 150);
+        Assert.Equal([0, 50, 100, 150], project.Draft!.Video.Select(c => c.StartFrame).Append(150)); // Bühne, Seite, Bühne
+        ConcertDraftEngine.ApplyCut(project, 110, 130, "break");
+        var boundaries = TransitionPlanner.Boundaries(project.Draft);
+        Assert.Equal([(BoundaryKind.CameraChange, 50), (BoundaryKind.CameraChange, 100), (BoundaryKind.Cut, 110)],
+            boundaries.Select(b => (b.Kind, b.Frame)));
+
+        var before = project.Draft.Digest;
+        ConcertDraftEngine.SetTransitions(project, new TransitionSettings
+        {
+            CameraRule = Spec(TransitionSpec.Crossfade, 1000),
+            CutRule = Spec(TransitionSpec.Black, 3000),
+            Overrides = [new TransitionOverride(100, Spec(TransitionSpec.None)), new TransitionOverride(77, Spec(TransitionSpec.Wipe))],
+        });
+        Assert.NotEqual(before, project.Draft.Digest);
+        Assert.Equal([100], project.Draft.Transitions!.Overrides.Select(o => o.Frame)); // 77 is no cut point
+
+        var plan = TransitionPlanner.Plan(project);
+        // 50: 1 s crossfade = 12 frames each side. 100: exception "hard". 110: 3 s wanted, but the clip 100–110 has 10 frames.
+        Assert.Equal([(50, 12, "crossfade"), (110, 5, "black")], plan.Select(t => (t.Boundary.Frame, t.Half, t.Spec.Kind)));
+        var pieces = TransitionPlanner.VideoPieces(project.Draft, plan);
+        Assert.Equal(project.Draft.Video.Sum(c => c.EndFrame - c.StartFrame), pieces.Sum(p => p.Frames));
+        var audio = TransitionPlanner.AudioPieces(project.Draft, plan);
+        Assert.Equal(pieces.Sum(p => p.Frames), audio.Sum(p => p.Frames));
+        Assert.Single(audio.OfType<TransitionPlanner.TransitionPiece>()); // only the cut blends the sound
+
+        Assert.Throws<InvalidOperationException>(() => ConcertDraftEngine.SetTransitions(project, new TransitionSettings { CameraRule = Spec(TransitionSpec.Crossfade, 9000) }));
+        ConcertDraftEngine.SetTransitions(project, new TransitionSettings { CameraRule = Spec(TransitionSpec.None) });
+        Assert.Null(project.Draft.Transitions); // nothing left: hard cuts, digest as without transitions
+    }
+
+    [Fact]
+    public void TransitionPlan_ShortensWhereACameraHasNoMorePicture()
+    {
+        var project = Project(masterAudioEnd: 150);
+        // The second camera's file ends at 4.2 s (frame 105): at frame 100 its picture can only run 5 frames past the cut.
+        project.Synchronization!.Recordings[Rec2][0].Duration = 4.2; // picture up to frame 105
+        ConcertDraftEngine.SetTransitions(project, new TransitionSettings { CameraRule = Spec(TransitionSpec.Crossfade, 1000) });
+        var plan = TransitionPlanner.Plan(project);
+        Assert.Equal([(50, 12), (100, 5)], plan.Select(t => (t.Boundary.Frame, t.Half)));
+    }
+
+    [Theory]
+    [InlineData(TransitionSpec.Crossfade, 40, 90)]  // half way: between dark and gray
+    [InlineData(TransitionSpec.Black, 0, 30)]      // half way: black
+    [InlineData(TransitionSpec.White, 170, 256)]   // half way: white
+    public async Task CameraChangeTransition_BlendsThePictureAndKeepsTheLength(string kind, int low, int high)
+    {
+        var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.SetTransitions(project, new TransitionSettings { CameraRule = Spec(kind, 1000) });
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+
+        var info = await ConcertExporter.ExportMp4Async(project, _tempDir, ExportSettings.Legacy(320, 180));
+
+        Assert.Equal(6.0, Duration(info.Path), 1);
+        Assert.Equal(Duration(info.Path, "a:0"), Duration(info.Path, "v:0"), 1);
+        Assert.InRange(CenterLuma(info.Path, 1.0), 90, 120);   // Bühne before
+        Assert.InRange(CenterLuma(info.Path, 2.0), low, high); // the transition at 2 s
+        Assert.InRange(CenterLuma(info.Path, 3.0), 15, 45);   // Seite after
+    }
+
+    [Fact]
+    public async Task CutTransition_WipeAndSlide_RenderWithSoundAndKeepTheLength()
+    {
+        var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.ApplyCut(project, 60, 80, "break");
+        ConcertDraftEngine.SetTransitions(project, new TransitionSettings
+        {
+            CameraRule = Spec(TransitionSpec.Slide, 600, "up"),
+            CutRule = Spec(TransitionSpec.Wipe, 600, "right"),
+        });
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+
+        var info = await ConcertExporter.ExportMp4Async(project, _tempDir, ExportSettings.Legacy(320, 180));
+
+        Assert.Equal(5.2, Duration(info.Path), 1);
+        Assert.Equal(Duration(info.Path, "a:0"), Duration(info.Path, "v:0"), 1);
+
+        var preview = Path.Combine(_tempDir, "uebergang.mp4");
+        var cut = TransitionPlanner.Boundaries(project.Draft!).First(b => b.Kind == BoundaryKind.Cut);
+        await ConcertExporter.RenderTransitionPreviewAsync(project, cut, preview, CancellationToken.None);
+        Assert.InRange(Duration(preview), 3.5, 4.5);
+    }
+
     private static double Duration(string path, string? stream = null)
     {
         var psi = new ProcessStartInfo("ffprobe") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
@@ -528,7 +619,8 @@ public sealed class ExportApprovalTests : IDisposable
             foreach (var a in new[]
             {
                 "-v", "error",
-                "-f", "lavfi", "-i", "color=c=#646464:s=64x48:r=25",
+                // The second camera is darker, so a blend between them can be measured.
+                "-f", "lavfi", "-i", name == "Seite.mov" ? "color=c=#202020:s=64x48:r=25" : "color=c=#646464:s=64x48:r=25",
                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
                 "-t", "6", "-c:v", "mpeg4", "-c:a", "pcm_s16le", Path.Combine(_tempDir, name),
             }) psi.ArgumentList.Add(a);

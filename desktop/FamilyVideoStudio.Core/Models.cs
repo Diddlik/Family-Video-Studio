@@ -370,6 +370,11 @@ public sealed class DraftDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TitleCard? Outro { get; set; }
 
+    /// <summary>Transitions at camera changes and removed parts (ticket 26), or null for hard cuts everywhere.</summary>
+    [JsonPropertyName("transitions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TransitionSettings? Transitions { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
