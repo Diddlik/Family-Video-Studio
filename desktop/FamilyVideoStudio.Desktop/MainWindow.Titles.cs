@@ -1,0 +1,338 @@
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using FamilyVideoStudio.Core;
+using FamilyVideoStudio.Desktop.Controls;
+
+namespace FamilyVideoStudio.Desktop;
+
+/// <summary>
+/// Titles (Ticket 23): the title track on the timeline, the title panel in the sidebar and the live overlay.
+/// The overlay is an ASS file that mpv shows over the monitor; the export burns in the same file.
+/// </summary>
+public partial class MainWindow
+{
+    private readonly DispatcherTimer _titleCommitTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private bool _titleLoading;
+    private string? _panelTitleId; // the title the panel fields belong to
+
+    private TextBox _titleText = null!;
+    private ComboBox _titlePreset = null!, _titleFont = null!, _titleAlign = null!;
+    private NumericUpDown _titleSize = null!, _titleOutline = null!, _titleShadow = null!, _titleFadeIn = null!, _titleFadeOut = null!;
+    private TextBox _titleColor = null!, _titleOutlineColor = null!, _titleBoxColor = null!;
+    private CheckBox _titleBold = null!, _titleItalic = null!, _titleBox = null!;
+    private Slider _titleX = null!, _titleY = null!, _titleBoxOpacity = null!;
+    private TextBlock _titleTiming = null!;
+
+    private void InitializeTitles()
+    {
+        Timeline.TitleCreateRequested += CreateTitleAt;
+        Timeline.TitleSelected += ShowTitlePanel;
+        Timeline.TitleMoved += (id, start, end) => EditTitle(id, t => { t.StartFrame = start; t.EndFrame = end; }, "Titel verschoben.");
+        _titleCommitTimer.Tick += (_, _) => { _titleCommitTimer.Stop(); CommitTitlePanel(); };
+        BuildTitlePanel();
+    }
+
+    /// <summary>Writes the titles of the loaded film as ASS for mpv. Always writes a file, so later changes only need a reload.</summary>
+    private string? WriteTitleSubtitles()
+    {
+        if (_project?.Draft is not { } draft || _project.Synchronization is not { } sync || _activeEdl is null || _edlDir is null)
+            return null;
+        var segments = _activeEdl.Segments.Select(s => (s.OutputStartSec, s.OriginalStartFrame, s.OriginalEndFrame)).ToList();
+        var events = draft.Titles is { Count: > 0 } titles ? TitleRenderer.Events(titles, segments, sync.Fps) : [];
+        var ass = TitleRenderer.BuildAss(events) ?? TitleRenderer.BuildAss([new TitleEvent(new TitleSpan { Text = " " }, 0, 0, 0, 0, 0)])!;
+        var path = Path.Combine(_edlDir, $"{_project.Id}_titles.ass");
+        File.WriteAllText(path, ass, new UTF8Encoding(false));
+        return path;
+    }
+
+    private void CreateTitleAt(int frame)
+    {
+        if (_project?.Draft is null || _project.Synchronization is not { } sync || _busy) return;
+        var length = 3 * sync.Fps;
+        var start = Math.Clamp(frame, sync.StartFrame, Math.Max(sync.StartFrame, sync.EndFrame - length));
+        var title = new TitleSpan
+        {
+            Text = "Neuer Titel",
+            StartFrame = start,
+            EndFrame = Math.Min(sync.EndFrame, start + length),
+            Style = TitleStyle.Default,
+        };
+        if (ApplyTitles([.. _project.Draft.Titles ?? [], title], "Titel angelegt. Text und Stil links im Titel-Panel ändern."))
+        {
+            Timeline.SelectTitle(title.Id);
+            ShowTitlePanel(title.Id);
+            _titleText.Focus();
+            _titleText.SelectAll();
+        }
+    }
+
+    private void DeleteTitle(string id)
+    {
+        if (_project?.Draft?.Titles is not { } titles || _busy) return;
+        if (ApplyTitles(titles.Where(t => t.Id != id).ToList(), "Titel gelöscht (Strg+Z holt ihn zurück)."))
+        {
+            Timeline.SelectTitle(null);
+            ShowTitlePanel(null);
+        }
+    }
+
+    private void EditTitle(string id, Action<TitleSpan> change, string message)
+    {
+        if (_project?.Draft?.Titles is not { } titles || _busy) return;
+        var copy = titles.Select(t => t.Clone()).ToList();
+        if (copy.FirstOrDefault(t => t.Id == id) is not { } title) return;
+        change(title);
+        if (ApplyTitles(copy, message))
+            ShowTitlePanel(id);
+    }
+
+    /// <summary>
+    /// Saves new titles as one undoable step. Titles do not move the picture, so the video stays loaded;
+    /// only the overlay file is written again.
+    /// </summary>
+    private bool ApplyTitles(List<TitleSpan> titles, string message)
+    {
+        if (_project?.Draft is null) return false;
+        var snapshot = ConcertDraftEngine.CaptureSnapshot(_project.Draft);
+        try
+        {
+            ConcertDraftEngine.SetTitles(_project, titles);
+            _store.SaveAtomic(_project);
+            _history.Record(snapshot);
+        }
+        catch (Exception ex)
+        {
+            Announce(ex.Message, isError: true);
+            ShowTitlePanel(Timeline.SelectedTitleId);
+            return false;
+        }
+        Timeline.SetProject(_project);
+        if (_activeEdl is not null)
+        {
+            _activeEdlDigest = _project.Draft.Digest; // same picture, new titles: the loaded preview is the current draft
+            WriteTitleSubtitles();
+            _mpv.ReloadSubtitles();
+        }
+        UpdateProjectHeader();
+        UpdateCutButtons();
+        Announce(message);
+        return true;
+    }
+
+    // ---- Title panel ----
+
+    private void ShowTitlePanel(string? id)
+    {
+        CommitPendingTitleEdit();
+        var title = _project?.Draft?.Titles?.FirstOrDefault(t => t.Id == id);
+        _panelTitleId = title?.Id;
+        TitlePanelHost.IsVisible = title is not null;
+        if (title is null || _project?.Synchronization is not { } sync) return;
+        _titleLoading = true;
+        var s = title.Style;
+        _titleText.Text = title.Text;
+        _titlePreset.SelectedIndex = -1;
+        if (_titleFont.ItemsSource is List<string> fonts && !fonts.Contains(s.Font))
+            _titleFont.ItemsSource = fonts.Append(s.Font).Order().ToList();
+        _titleFont.SelectedItem = s.Font;
+        _titleSize.Value = s.Size;
+        _titleColor.Text = s.Color;
+        _titleBold.IsChecked = s.Bold;
+        _titleItalic.IsChecked = s.Italic;
+        _titleOutline.Value = (decimal)s.Outline;
+        _titleOutlineColor.Text = s.OutlineColor;
+        _titleShadow.Value = (decimal)s.Shadow;
+        _titleBox.IsChecked = s.Box;
+        _titleBoxColor.Text = s.BoxColor;
+        _titleBoxOpacity.Value = s.BoxOpacity * 100;
+        _titleAlign.SelectedIndex = s.Align switch { "left" => 0, "right" => 2, _ => 1 };
+        _titleX.Value = s.X * 100;
+        _titleY.Value = s.Y * 100;
+        _titleFadeIn.Value = s.FadeInMs / 1000m;
+        _titleFadeOut.Value = s.FadeOutMs / 1000m;
+        _titleTiming.Text = $"{TimelineControl.FormatTime(title.StartFrame, sync.Fps)} – {TimelineControl.FormatTime(title.EndFrame, sync.Fps)} " +
+                            $"({(title.EndFrame - title.StartFrame) / (double)sync.Fps:0.0} s, Konzertzeit)";
+        _titleLoading = false;
+    }
+
+    private void OnTitleFieldChanged()
+    {
+        if (_titleLoading) return;
+        _titleCommitTimer.Stop();
+        _titleCommitTimer.Start();
+    }
+
+    private void CommitPendingTitleEdit()
+    {
+        if (!_titleCommitTimer.IsEnabled) return;
+        _titleCommitTimer.Stop();
+        CommitTitlePanel();
+    }
+
+    private void CommitTitlePanel()
+    {
+        // The panel's own title, not the timeline selection: a click on another title commits this one first.
+        if (_panelTitleId is not { } id || _project?.Draft?.Titles?.FirstOrDefault(t => t.Id == id) is not { } current) return;
+        static string Hex(string? text, string fallback)
+        {
+            var t = (text ?? "").Trim();
+            if (!t.StartsWith('#')) t = "#" + t;
+            return t.Length == 7 && int.TryParse(t[1..], System.Globalization.NumberStyles.HexNumber, null, out _) ? t.ToUpperInvariant() : fallback;
+        }
+        var style = current.Style with
+        {
+            Font = _titleFont.SelectedItem as string ?? current.Style.Font,
+            Size = (int)(_titleSize.Value ?? current.Style.Size),
+            Color = Hex(_titleColor.Text, current.Style.Color),
+            Bold = _titleBold.IsChecked == true,
+            Italic = _titleItalic.IsChecked == true,
+            Outline = (double)(_titleOutline.Value ?? 0),
+            OutlineColor = Hex(_titleOutlineColor.Text, current.Style.OutlineColor),
+            Shadow = (double)(_titleShadow.Value ?? 0),
+            Box = _titleBox.IsChecked == true,
+            BoxColor = Hex(_titleBoxColor.Text, current.Style.BoxColor),
+            BoxOpacity = _titleBoxOpacity.Value / 100,
+            Align = _titleAlign.SelectedIndex switch { 0 => "left", 2 => "right", _ => "center" },
+            X = Math.Round(_titleX.Value / 100, 4),
+            Y = Math.Round(_titleY.Value / 100, 4),
+            FadeInMs = (int)((_titleFadeIn.Value ?? 0) * 1000),
+            FadeOutMs = (int)((_titleFadeOut.Value ?? 0) * 1000),
+        };
+        var text = string.IsNullOrWhiteSpace(_titleText.Text) ? current.Text : _titleText.Text!;
+        if (style == current.Style && text == current.Text) return;
+        EditTitle(id, t => { t.Text = text; t.Style = style; }, "Titel geändert.");
+    }
+
+    private void ApplyTitlePreset(int index)
+    {
+        if (_titleLoading || index < 0 || _panelTitleId is not { } id) return;
+        var preset = TitleStyle.Presets[index].Style;
+        _titleCommitTimer.Stop();
+        EditTitle(id, t => t.Style = preset, $"Stil „{TitleStyle.Presets[index].Name}“ übernommen.");
+    }
+
+    private void BuildTitlePanel()
+    {
+        TextBlock Label(string text) => new() { Text = text, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#B8C4D0")), VerticalAlignment = VerticalAlignment.Center };
+        NumericUpDown Number(decimal min, decimal max, decimal step, string format) => new()
+        {
+            Minimum = min, Maximum = max, Increment = step, FormatString = format, MinWidth = 96, HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        Slider Percent() => new() { Minimum = 0, Maximum = 100, SmallChange = 1, LargeChange = 5 };
+        Grid Row(string label, Control control)
+        {
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("92,*") };
+            grid.Children.Add(Label(label));
+            Grid.SetColumn(control, 1);
+            grid.Children.Add(control);
+            return grid;
+        }
+        TextBox HexBox() => new() { Width = 86, Watermark = "#RRGGBB" };
+
+        _titleText = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 54, Watermark = "Dein Text (Enter für eine neue Zeile)" };
+        _titlePreset = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Stilvorlage wählen …", ItemsSource = TitleStyle.Presets.Select(p => p.Name).ToList() };
+        _titleFont = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MaxDropDownHeight = 320,
+            ItemsSource = FontManager.Current.SystemFonts.Select(f => f.Name).Distinct().Order().ToList(),
+        };
+        _titleSize = Number(8, 400, 2, "0");
+        _titleColor = HexBox();
+        _titleBold = new CheckBox { Content = "Fett" };
+        _titleItalic = new CheckBox { Content = "Kursiv" };
+        _titleOutline = Number(0, 60, 1, "0.#");
+        _titleOutlineColor = HexBox();
+        _titleShadow = Number(0, 40, 1, "0.#");
+        _titleBox = new CheckBox { Content = "Kasten hinter dem Text" };
+        _titleBoxColor = HexBox();
+        _titleBoxOpacity = Percent();
+        _titleAlign = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = new[] { "Links", "Mitte", "Rechts" } };
+        _titleX = Percent();
+        _titleY = Percent();
+        _titleFadeIn = Number(0, 10, 0.1m, "0.0 s");
+        _titleFadeOut = Number(0, 10, 0.1m, "0.0 s");
+        _titleTiming = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#8B949E")), TextWrapping = TextWrapping.Wrap };
+
+        _titleText.TextChanged += (_, _) => OnTitleFieldChanged();
+        _titleText.LostFocus += (_, _) => CommitPendingTitleEdit();
+        _titlePreset.SelectionChanged += (_, _) => ApplyTitlePreset(_titlePreset.SelectedIndex);
+        foreach (var box in new[] { _titleFont, _titleAlign })
+            box.SelectionChanged += (_, _) => OnTitleFieldChanged();
+        foreach (var n in new[] { _titleSize, _titleOutline, _titleShadow, _titleFadeIn, _titleFadeOut })
+            n.ValueChanged += (_, _) => OnTitleFieldChanged();
+        foreach (var t in new[] { _titleColor, _titleOutlineColor, _titleBoxColor })
+            t.TextChanged += (_, _) => OnTitleFieldChanged();
+        foreach (var c in new[] { _titleBold, _titleItalic, _titleBox })
+            c.IsCheckedChanged += (_, _) => OnTitleFieldChanged();
+        foreach (var s in new[] { _titleX, _titleY, _titleBoxOpacity })
+            s.ValueChanged += (_, _) => OnTitleFieldChanged();
+
+        var toPlayhead = new Button { Content = "An Abspielkopf", Padding = new Thickness(8, 3), FontSize = 11 };
+        toPlayhead.Click += (_, _) =>
+        {
+            if (Timeline.SelectedTitleId is not { } id || _project?.Synchronization is not { } sync) return;
+            EditTitle(id, t =>
+            {
+                var length = t.EndFrame - t.StartFrame;
+                t.StartFrame = Math.Clamp(Timeline.PlayheadFrame, sync.StartFrame, sync.EndFrame - length);
+                t.EndFrame = t.StartFrame + length;
+            }, "Titel beginnt jetzt am Abspielkopf.");
+        };
+        var delete = new Button { Content = "Löschen", Classes = { "danger" }, Padding = new Thickness(8, 3), FontSize = 11 };
+        delete.Click += (_, _) => { if (Timeline.SelectedTitleId is { } id) DeleteTitle(id); };
+        var close = new Button { Content = "✕", Padding = new Thickness(7, 2), FontSize = 11 };
+        close.Click += (_, _) => { CommitPendingTitleEdit(); Timeline.SelectTitle(null); TitlePanelHost.IsVisible = false; };
+
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        header.Children.Add(new TextBlock { Text = "TITEL", FontSize = 11, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#C084FC")), VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(close, 1);
+        header.Children.Add(close);
+
+        StackPanel Pair(params Control[] controls) => new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 }.With(controls);
+
+        TitlePanelHost.Child = new StackPanel
+        {
+            Spacing = 7,
+            Children =
+            {
+                header,
+                _titleText,
+                _titleTiming,
+                _titlePreset,
+                Row("Schrift", _titleFont),
+                Row("Größe", _titleSize),
+                Row("Farbe", Pair(_titleColor, _titleBold, _titleItalic)),
+                Row("Kontur", Pair(_titleOutline, _titleOutlineColor)),
+                Row("Schatten", _titleShadow),
+                _titleBox,
+                Row("Kasten", Pair(_titleBoxColor, _titleBoxOpacity.WithWidth(110))),
+                Row("Ausrichtung", _titleAlign),
+                Row("Waagerecht", _titleX),
+                Row("Senkrecht", _titleY),
+                Row("Einblenden", _titleFadeIn),
+                Row("Ausblenden", _titleFadeOut),
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { toPlayhead, delete } },
+            },
+        };
+    }
+}
+
+internal static class PanelExtensions
+{
+    public static StackPanel With(this StackPanel panel, IEnumerable<Control> controls)
+    {
+        foreach (var c in controls) panel.Children.Add(c);
+        return panel;
+    }
+
+    public static T WithWidth<T>(this T control, double width) where T : Control
+    {
+        control.Width = width;
+        return control;
+    }
+}

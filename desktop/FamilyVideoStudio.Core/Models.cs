@@ -355,6 +355,11 @@ public sealed class DraftDocument
     [JsonPropertyName("warnings")]
     public List<WarningSpan> Warnings { get; set; } = [];
 
+    /// <summary>Titles over the picture (ticket 23). Null when there are none, so older drafts stay unchanged.</summary>
+    [JsonPropertyName("titles")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<TitleSpan>? Titles { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }

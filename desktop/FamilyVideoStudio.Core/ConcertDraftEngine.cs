@@ -7,7 +7,8 @@ namespace FamilyVideoStudio.Core;
 public sealed record DraftSnapshot(
     List<SectionSpan> Sections,
     List<FrameSpan> Cuts,
-    List<MediaSpan> Video);
+    List<MediaSpan> Video,
+    List<TitleSpan>? Titles = null);
 
 public static class ConcertDraftEngine
 {
@@ -21,7 +22,8 @@ public static class ConcertDraftEngine
         new(
             draft.Sections.Select(s => s.Clone()).ToList(),
             draft.Cuts.Select(c => c.Clone()).ToList(),
-            draft.Video.Select(v => v.Clone()).ToList());
+            draft.Video.Select(v => v.Clone()).ToList(),
+            draft.Titles?.Select(t => t.Clone()).ToList());
 
     public static int LeadingCutEnd(DraftDocument draft, SyncReport report) =>
         draft.Cuts.Count > 0 && draft.Cuts[0].StartFrame == report.StartFrame
@@ -520,6 +522,7 @@ public static class ConcertDraftEngine
         draft.Sections = snapshot.Sections.Select(s => s.Clone()).ToList();
         draft.Cuts = snapshot.Cuts.Select(c => c.Clone()).ToList();
         draft.Video = snapshot.Video.Select(v => v.Clone()).ToList();
+        draft.Titles = snapshot.Titles?.Select(t => t.Clone()).ToList();
         FinalizeDraft(project, draft, report);
     }
 
@@ -623,6 +626,9 @@ public static class ConcertDraftEngine
             ["video"] = draft.Video,
             ["warnings"] = draft.Warnings,
         };
+        // Only drafts with titles hash them, so drafts and approvals from before ticket 23 keep their digest.
+        if (draft.Titles is { Count: > 0 } titles)
+            canonical["titles"] = titles;
         var raw = JsonSerializer.Serialize(canonical);
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(hash).ToLowerInvariant();
@@ -719,6 +725,47 @@ public static class ConcertDraftEngine
             list.Add(entry);
     }
 
+    /// <summary>Replaces all titles of the draft; every change to them withdraws the approval like a cut does.</summary>
+    public static void SetTitles(ProjectDocument project, IEnumerable<TitleSpan> titles)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        var list = titles.Select(t => t.Clone()).ToList();
+        var previous = draft.Titles;
+        draft.Titles = list.Count == 0 ? null : list;
+        try
+        {
+            ValidateTitles(draft, report);
+        }
+        catch
+        {
+            draft.Titles = previous; // an invalid title changes nothing
+            throw;
+        }
+        FinalizeDraft(project, draft, report);
+    }
+
+    private static void ValidateTitles(DraftDocument draft, SyncReport report)
+    {
+        if (draft.Titles is null) return;
+        if (draft.Titles.Count == 0) { draft.Titles = null; return; }
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var t in draft.Titles)
+        {
+            if (string.IsNullOrWhiteSpace(t.Id) || !ids.Add(t.Id))
+                throw new InvalidOperationException("Jeder Titel braucht eine eigene Kennung.");
+            if (string.IsNullOrWhiteSpace(t.Text) || t.Text.Length > 500)
+                throw new InvalidOperationException("Ein Titel braucht Text (höchstens 500 Zeichen).");
+            if (t.StartFrame < report.StartFrame || t.EndFrame > report.EndFrame || t.EndFrame - t.StartFrame < Math.Max(1, report.Fps / 5))
+                throw new InvalidOperationException("Ein Titel muss im Konzert liegen und mindestens 0,2 s lang sein.");
+            var s = t.Style;
+            if (s.Size is < 8 or > 400 || s.Outline is < 0 or > 60 || s.Shadow is < 0 or > 40
+                || s.FadeInMs is < 0 or > 10_000 || s.FadeOutMs is < 0 or > 10_000
+                || s.Align is not ("left" or "center" or "right") || string.IsNullOrWhiteSpace(s.Font))
+                throw new InvalidOperationException("Der Titelstil enthält ungültige Werte.");
+        }
+    }
+
     internal static void FinalizeDraft(ProjectDocument project, DraftDocument draft, SyncReport report)
     {
         Seal(project, draft, report);
@@ -729,6 +776,7 @@ public static class ConcertDraftEngine
     private static void Seal(ProjectDocument project, DraftDocument draft, SyncReport report)
     {
         ValidateTimeline(draft, report);
+        ValidateTitles(draft, report);
         draft.Brightness = NormalizeBrightness(draft.Brightness, project);
         var keep = KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame);
         draft.Audio = Inside(BuildMasterAudio(report), keep);
@@ -818,6 +866,19 @@ public static class ConcertDraftEngine
             Brightness = brightness,
             Video = Inside(PlanVideo(project, report, direction), KeptIntervals(cuts, start, end)),
         };
+        var minTitle = Math.Max(1, report.Fps / 5);
+        var titles = new List<TitleSpan>();
+        foreach (var title in previous?.Titles ?? [])
+        {
+            var kept = title.Clone();
+            kept.StartFrame = Math.Max(title.StartFrame, start);
+            kept.EndFrame = Math.Min(title.EndFrame, end);
+            if (kept.EndFrame - kept.StartFrame >= minTitle)
+                titles.Add(kept);
+            else
+                discarded.Add($"Titel „{title.Text.Split('\n')[0]}“ liegt nicht mehr im Konzert.");
+        }
+        draft.Titles = titles.Count > 0 ? titles : null;
         Seal(project, draft, report);
         if (previous is not null && previous.Digest == draft.Digest)
             draft.Preview = previous.Preview;

@@ -24,6 +24,8 @@ public sealed class TimelineControl : Control
     private const double AudioRowHeight = 36;
     private const double RowGap = 4;
     private const double SectionBarHeight = 16;
+    private const double TitleRowHeight = 26;
+    private const double TitleEdgeHit = 6;
     private const double HandleWidth = 10;
     private const double HandleHitSlack = 3;
     private const double BoundaryHitHalfWidth = 5;
@@ -62,6 +64,11 @@ public sealed class TimelineControl : Control
     private static readonly ImmutableSolidColorBrush TextLabelBrush = Solid("#7F8C9A");
     private static readonly ImmutableSolidColorBrush AccentProgramBrush = Solid("#2EA08A");
     private static readonly ImmutableSolidColorBrush AccentAudioBrush = Solid("#2DA47A");
+    private static readonly ImmutableSolidColorBrush AccentTitleBrush = Solid("#C084FC");
+    private static readonly ImmutableSolidColorBrush TitleRowBrush = Solid("#14111C");
+    private static readonly ImmutableSolidColorBrush TitleClipBrush = Solid("#6D3FA8");
+    private static readonly ImmutableSolidColorBrush TitleHiddenBrush = new ImmutableSolidColorBrush(Color.FromArgb(90, 0x6D, 0x3F, 0xA8));
+    private static readonly IPen TitleSelectedPen = new ImmutablePen(Solid("#F5E1FF"), 2);
 
     private static readonly IPen SeparatorPen = new ImmutablePen(Solid("#2B333E"), 1);
     private static readonly IPen RowLinePen = new ImmutablePen(Solid("#1F2630"), 1);
@@ -143,7 +150,7 @@ public sealed class TimelineControl : Control
 
     private readonly Dictionary<TextKey, FormattedText> _textCache = new();
 
-    private enum DragMode { None, Scrub, TrimStart, TrimEnd, Select, RollClipBoundary }
+    private enum DragMode { None, Scrub, TrimStart, TrimEnd, Select, RollClipBoundary, TitleMove, TitleStart, TitleEnd }
     private DragMode _dragMode = DragMode.None;
     private int _dragAnchorFrame;
     private int _dragPreviewFrame;
@@ -154,7 +161,15 @@ public sealed class TimelineControl : Control
     private int _rollingLeftIndex = -1;
     private (int MinFrame, int MaxFrame) _rollingLimits;
 
-    private enum HoverPart { None, TrimStart, TrimEnd, Seam, Cut, RestoreButton, Section, Header }
+    private enum HoverPart { None, TrimStart, TrimEnd, Seam, Cut, RestoreButton, Section, Header, Title, TitleStart, TitleEnd }
+
+    private double _titleTop;
+    private string? _titleDragId;
+    private int _titleDragGrabOffset;
+    private (int Start, int End) _titlePreview;
+
+    /// <summary>The title shown in the title panel; drawn highlighted.</summary>
+    public string? SelectedTitleId { get; private set; }
     private HoverPart _hoverPart;
     private int _hoverIndex = -1;
     private Rect? _restoreButtonRect;
@@ -175,6 +190,12 @@ public sealed class TimelineControl : Control
     public event Action<MediaSpan, MediaSpan, int>? RollingEditPreview;
     public event Action<int, int>? RollingEditCommitted;
     public event Action? RollingEditEnded;
+    /// <summary>Double click on the empty title track: create a title at this frame.</summary>
+    public event Action<int>? TitleCreateRequested;
+    /// <summary>A title was clicked (or null: the selection was cleared).</summary>
+    public event Action<string?>? TitleSelected;
+    /// <summary>A title was moved or resized on the title track: id, new start, new end.</summary>
+    public event Action<string, int, int>? TitleMoved;
     /// <summary>Zoom or horizontal position changed (for the scroll bar and the zoom display).</summary>
     public event Action? ViewportChanged;
 
@@ -408,7 +429,8 @@ public sealed class TimelineControl : Control
             + RowGap + ProgramRowHeight
             + recCount * (VideoRowHeight + RowGap)
             + RowGap + AudioRowHeight
-            + RowGap + SectionBarHeight + 6;
+            + RowGap + SectionBarHeight
+            + RowGap + TitleRowHeight + 6;
     }
 
     private (int Start, int End) EffectiveClipSpan(DraftDocument draft, int clipIndex)
@@ -600,6 +622,9 @@ public sealed class TimelineControl : Control
             }
         }
 
+        // 6b. Title track (Ticket 23): titles sit on concert time, like everything above.
+        DrawTitleRow(ctx, draft, _sectionTop + SectionBarHeight + RowGap, totalW);
+
         // 7. Hovered or dragged clip seam
         var activeSeamIdx = _dragMode == DragMode.RollClipBoundary ? _rollingLeftIndex : (_hoverPart == HoverPart.Seam ? _hoverIndex : -1);
         if (activeSeamIdx >= 0 && activeSeamIdx + 1 < draft.Video.Count)
@@ -643,6 +668,60 @@ public sealed class TimelineControl : Control
         }
 
         ctx.DrawLine(SeparatorPen, new Point(HeaderWidth, 0), new Point(HeaderWidth, bounds.Height));
+    }
+
+    public void SelectTitle(string? id)
+    {
+        if (SelectedTitleId == id) return;
+        SelectedTitleId = id;
+        InvalidateTracks();
+    }
+
+    private (int Start, int End) TitleSpanOf(TitleSpan t) =>
+        _titleDragId == t.Id && _dragMode is DragMode.TitleMove or DragMode.TitleStart or DragMode.TitleEnd
+            ? _titlePreview
+            : (t.StartFrame, t.EndFrame);
+
+    private void DrawTitleRow(DrawingContext ctx, DraftDocument draft, double y, double totalW)
+    {
+        _titleTop = y;
+        DrawTrackHeader(ctx, y, TitleRowHeight, "T", "Titel (Doppelklick: neu)", AccentTitleBrush);
+        ctx.FillRectangle(TitleRowBrush, new Rect(HeaderWidth, y, totalW - HeaderWidth, TitleRowHeight));
+        foreach (var t in draft.Titles ?? [])
+        {
+            var (start, end) = TitleSpanOf(t);
+            if (SpanRect(start, end, y + 2, TitleRowHeight - 4, 2) is not { } rect) continue;
+            // A title wholly inside a removed range is kept but not shown in the film.
+            var hidden = draft.Cuts.Any(c => c.StartFrame <= start && end <= c.EndFrame);
+            DrawClip(ctx, hidden ? TitleHiddenBrush : TitleClipBrush, t.Id == SelectedTitleId ? TitleSelectedPen : ClipBorderPen, rect);
+            if (rect.Width > 24)
+            {
+                var label = (hidden ? "(ausgeblendet) " : "") + t.Text.Split('\n')[0];
+                using (ctx.PushClip(rect.Deflate(3)))
+                    ctx.DrawText(Text(label, 10.5, WhiteBrush, FontWeight.SemiBold), new Point(rect.X + 5, rect.Y + 4));
+            }
+        }
+    }
+
+    private bool InTitleRow(Point pos) => pos.X >= HeaderWidth && pos.Y >= _titleTop && pos.Y <= _titleTop + TitleRowHeight;
+
+    /// <summary>The topmost title under the pointer and which part of it: body, start edge or end edge.</summary>
+    private (TitleSpan? Title, HoverPart Part) TitleAt(Point pos, DraftDocument draft)
+    {
+        if (!InTitleRow(pos) || draft.Titles is null) return (null, HoverPart.None);
+        for (var i = draft.Titles.Count - 1; i >= 0; i--)
+        {
+            var t = draft.Titles[i];
+            var (x1, x2) = (X(t.StartFrame), X(t.EndFrame));
+            if (pos.X < x1 - 2 || pos.X > x2 + 2) continue;
+            if (x2 - x1 > 3 * TitleEdgeHit)
+            {
+                if (pos.X <= x1 + TitleEdgeHit) return (t, HoverPart.TitleStart);
+                if (pos.X >= x2 - TitleEdgeHit) return (t, HoverPart.TitleEnd);
+            }
+            return (t, HoverPart.Title);
+        }
+        return (null, HoverPart.None);
     }
 
     private void DrawRuler(DrawingContext ctx, SyncReport sync)
@@ -887,6 +966,8 @@ public sealed class TimelineControl : Control
         }
         if (_restoreButtonRect is { } button && button.Inflate(2).Contains(pos))
             return (HoverPart.RestoreButton, _hoverIndex);
+        if (TitleAt(pos, draft) is { Title: { } title, Part: var titlePart })
+            return (titlePart, draft.Titles!.IndexOf(title));
         if (OnStartHandle(pos, ConcertDraftEngine.LeadingCutEnd(draft, sync))) return (HoverPart.TrimStart, -1);
         if (OnEndHandle(pos, ConcertDraftEngine.TrailingCutStart(draft, sync))) return (HoverPart.TrimEnd, -1);
         if (FindCutBoundaryAt(pos, draft) is var seam and >= 0) return (HoverPart.Seam, seam);
@@ -919,6 +1000,9 @@ public sealed class TimelineControl : Control
                 var cut = draft.Cuts[index];
                 return $"Entfernt: {TimeFormat.Timecode(cut.StartFrame, fps)} – {TimeFormat.Timecode(cut.EndFrame, fps)} "
                     + $"({TimeFormat.Seconds(cut.EndFrame - cut.StartFrame, fps)} s). Wiederherstellen über die Schaltfläche oder per Rechtsklick.";
+            case HoverPart.Title or HoverPart.TitleStart or HoverPart.TitleEnd when draft.Titles is { } ts && index >= 0 && index < ts.Count:
+                return $"Titel „{ts[index].Text.Split('\n')[0]}“: {TimeFormat.Timecode(ts[index].StartFrame, fps)} – {TimeFormat.Timecode(ts[index].EndFrame, fps)}. "
+                    + "Ziehen verschiebt, die Ränder ändern die Dauer, Entf löscht.";
             case HoverPart.Section when index >= 0 && index < draft.Sections.Count:
                 var sec = draft.Sections[index];
                 return $"Abschnitt {SectionStyle(sec.Kind).Label}: {TimeFormat.Timecode(sec.StartFrame, fps)} – {TimeFormat.Timecode(sec.EndFrame, fps)} "
@@ -993,6 +1077,31 @@ public sealed class TimelineControl : Control
         {
             if (pos.Y > RulerHeight)
                 ClipContextRequested?.Invoke(Math.Clamp(FrameAt(pos.X), sync.StartFrame, sync.EndFrame - 1));
+            e.Handled = true;
+            return;
+        }
+
+        if (InTitleRow(pos))
+        {
+            var (title, part) = TitleAt(pos, draft);
+            var frame = Math.Clamp(FrameAt(pos.X), sync.StartFrame, sync.EndFrame - 1);
+            if (title is null)
+            {
+                SelectTitle(null);
+                TitleSelected?.Invoke(null);
+                if (e.ClickCount == 2) TitleCreateRequested?.Invoke(frame);
+                e.Handled = true;
+                return;
+            }
+            SelectTitle(title.Id);
+            TitleSelected?.Invoke(title.Id);
+            _titleDragId = title.Id;
+            _titlePreview = (title.StartFrame, title.EndFrame);
+            _titleDragGrabOffset = frame - title.StartFrame;
+            _dragMode = part switch { HoverPart.TitleStart => DragMode.TitleStart, HoverPart.TitleEnd => DragMode.TitleEnd, _ => DragMode.TitleMove };
+            BeginSnapping(draft, excludeFrame: null);
+            UpdateToolTip(null);
+            e.Pointer.Capture(this);
             e.Handled = true;
             return;
         }
@@ -1083,7 +1192,8 @@ public sealed class TimelineControl : Control
             var (part, index) = HitTest(pos, sync, draft);
             Cursor = part switch
             {
-                HoverPart.TrimStart or HoverPart.TrimEnd or HoverPart.Seam => new Cursor(StandardCursorType.SizeWestEast),
+                HoverPart.TrimStart or HoverPart.TrimEnd or HoverPart.Seam or HoverPart.TitleStart or HoverPart.TitleEnd => new Cursor(StandardCursorType.SizeWestEast),
+                HoverPart.Title => new Cursor(StandardCursorType.SizeAll),
                 HoverPart.RestoreButton => new Cursor(StandardCursorType.Hand),
                 _ => Cursor.Default,
             };
@@ -1136,6 +1246,29 @@ public sealed class TimelineControl : Control
             }
             InvalidateTracks();
         }
+        else if (_dragMode is DragMode.TitleMove or DragMode.TitleStart or DragMode.TitleEnd)
+        {
+            var min = Math.Max(1, sync.Fps / 5);
+            var (start, end) = _titlePreview;
+            var length = end - start;
+            if (_dragMode == DragMode.TitleMove)
+            {
+                var newStart = SnapFrame(raw - _titleDragGrabOffset, e.KeyModifiers);
+                // The end may snap too: whichever edge is closer to a snap target wins.
+                if (_activeSnap is null) newStart = SnapFrame(raw - _titleDragGrabOffset + length, e.KeyModifiers) - length;
+                start = Math.Clamp(newStart, sync.StartFrame, sync.EndFrame - length);
+                end = start + length;
+            }
+            else if (_dragMode == DragMode.TitleStart)
+                start = Math.Clamp(SnapFrame(raw, e.KeyModifiers), sync.StartFrame, end - min);
+            else
+                end = Math.Clamp(SnapFrame(raw, e.KeyModifiers), start + min, sync.EndFrame);
+            if ((start, end) != _titlePreview)
+            {
+                _titlePreview = (start, end);
+                InvalidateTracks();
+            }
+        }
         else if (_dragMode == DragMode.Select && Math.Abs(pos.X - _pointerDownX) >= 5)
         {
             var clamped = Math.Clamp(SnapFrame(raw, e.KeyModifiers), sync.StartFrame, sync.EndFrame);
@@ -1173,6 +1306,16 @@ public sealed class TimelineControl : Control
         if (sync is null || draft is null) return;
 
         var pos = e.GetPosition(this);
+        if (mode is DragMode.TitleMove or DragMode.TitleStart or DragMode.TitleEnd)
+        {
+            var id = _titleDragId;
+            _titleDragId = null;
+            var title = draft.Titles?.FirstOrDefault(t => t.Id == id);
+            if (title is not null && (title.StartFrame, title.EndFrame) != _titlePreview)
+                TitleMoved?.Invoke(title.Id, _titlePreview.Start, _titlePreview.End);
+            InvalidateTracks();
+            return;
+        }
         if (mode == DragMode.TrimStart)
         {
             if (_dragPreviewFrame != ConcertDraftEngine.LeadingCutEnd(draft, sync))

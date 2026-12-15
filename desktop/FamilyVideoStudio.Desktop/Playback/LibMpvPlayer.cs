@@ -118,19 +118,30 @@ public sealed class LibMpvPlayer : IDisposable
         return true;
     }
 
-    public void LoadEdl(string videoEdlPath, string? audioEdlPath, double? seekSeconds = null, bool autoPlay = false)
+    public void LoadEdl(string videoEdlPath, string? audioEdlPath, double? seekSeconds = null, bool autoPlay = false, string? subtitlePath = null)
     {
         if (_handle == 0) return;
         lock (_sync)
         {
             _loadedSinglePath = null;
             SetPropertyFlag("pause", true);
+            // Titles (Ticket 23) come as ASS subtitles, rendered by libass like in the export.
+            SetPropertyString("sub-files", subtitlePath ?? "");
+            SetPropertyString("sid", string.IsNullOrEmpty(subtitlePath) ? "no" : "auto");
             SetPropertyString("audio-files", audioEdlPath ?? "");
             SetPropertyString("aid", string.IsNullOrEmpty(audioEdlPath) ? "no" : "auto");
             Command("loadfile", videoEdlPath, "replace");
             _pendingSeek = seekSeconds.HasValue && seekSeconds.Value > 0 ? seekSeconds.Value : null;
             _pendingAutoPlay = autoPlay;
         }
+    }
+
+    /// <summary>Reads the subtitle file again after the titles changed, without reloading the video.</summary>
+    public void ReloadSubtitles()
+    {
+        if (_handle == 0) return;
+        lock (_sync)
+            Command("sub-reload");
     }
 
     public void PreviewSourceAt(string filePath, double seekSeconds)
@@ -145,6 +156,8 @@ public sealed class LibMpvPlayer : IDisposable
                 SetPropertyFlag("pause", true);
                 SetPropertyString("audio-files", "");
                 SetPropertyString("aid", "no");
+                SetPropertyString("sub-files", "");
+                SetPropertyString("sid", "no");
                 _pendingSeek = clamped;
                 _pendingAutoPlay = false;
                 Command("loadfile", filePath, "replace");

@@ -269,6 +269,51 @@ public sealed class ExportApprovalTests : IDisposable
         Assert.Null(ExportSettings.OriginalSize([]));
     }
 
+    [Fact]
+    public async Task Titles_ChangeTheDigest_KeepOldDigests_UndoAndBurnIntoTheExport()
+    {
+        var project = Project(masterAudioEnd: 150);
+        var before = project.Draft!.Digest;
+        ConcertDraftEngine.SetTitles(project, []);
+        Assert.Equal(before, project.Draft.Digest); // no titles: same digest as before ticket 23
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+        var snapshot = ConcertDraftEngine.CaptureSnapshot(project.Draft);
+
+        // A white box over the middle of the frame from 1 s to 5 s.
+        ConcertDraftEngine.SetTitles(project, [new TitleSpan
+        {
+            Text = "████", StartFrame = 25, EndFrame = 125,
+            Style = new TitleStyle { Size = 300, Color = "#FFFFFF", Outline = 0, Shadow = 0, FadeInMs = 0, FadeOutMs = 0 },
+        }]);
+        Assert.NotEqual(before, project.Draft.Digest);
+        Assert.Null(project.ExportApproval);
+        Assert.Throws<InvalidOperationException>(() => ConcertDraftEngine.SetTitles(project, [new TitleSpan { Text = "zu lang", StartFrame = 100, EndFrame = 200 }]));
+
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+        var info = await ConcertExporter.ExportMp4Async(project, _tempDir, ExportSettings.Legacy(320, 180));
+        Assert.True(CenterLuma(info.Path, 3.0) > 200, "Der Titel muss in der Bildmitte zu sehen sein.");
+        Assert.True(CenterLuma(info.Path, 0.5) < 130, "Vor dem Titel bleibt das graue Bild.");
+
+        ConcertDraftEngine.RestoreSnapshot(project, snapshot);
+        Assert.Null(project.Draft.Titles);
+        Assert.Equal(before, project.Draft.Digest);
+    }
+
+    private static int CenterLuma(string path, double seconds)
+    {
+        var psi = new ProcessStartInfo("ffmpeg") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in new[] { "-v", "error", "-ss", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "-i", path,
+                     "-frames:v", "1", "-vf", "crop=2:2:159:89,format=gray", "-f", "rawvideo", "-" })
+            psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        using var ms = new MemoryStream();
+        p.StandardOutput.BaseStream.CopyTo(ms);
+        p.WaitForExit();
+        return ms.ToArray().Max();
+    }
+
     private static string Probe(string path)
     {
         var psi = new ProcessStartInfo("ffprobe") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };

@@ -52,7 +52,7 @@ public static class ConcertExporter
 
         try
         {
-            var videoConcat = await RenderVideoClipsAsync(workspace, report, draft.Video, draft.Brightness, settings, steps, cancellationToken);
+            var videoConcat = await RenderVideoClipsAsync(workspace, report, draft, settings, steps, cancellationToken);
             var audioConcat = await RenderAudioClipsAsync(workspace, report, draft.Audio, steps, cancellationToken);
             var provisional = Path.Combine(workspace, "concert.mp4");
 
@@ -116,10 +116,17 @@ public static class ConcertExporter
     }
 
     private static async Task<string> RenderVideoClipsAsync(
-        string workspace, SyncReport report, List<MediaSpan> clips,
-        Dictionary<string, int> brightness, ExportSettings settings, ExportSteps steps, CancellationToken ct)
+        string workspace, SyncReport report, DraftDocument draft, ExportSettings settings, ExportSteps steps, CancellationToken ct)
     {
+        var (clips, brightness) = (draft.Video, draft.Brightness);
         var (width, height) = (settings.Width, settings.Height);
+        // Titles are burnt in while each clip is encoded anyway, so they cost no extra pass.
+        var titleEvents = draft.Titles is { Count: > 0 } titles
+            ? TitleRenderer.Events(titles, TitleRenderer.FilmSegments(clips, report.Fps), report.Fps)
+            : [];
+        if (TitleRenderer.BuildAss(titleEvents) is { } ass)
+            await File.WriteAllTextAsync(Path.Combine(workspace, "titles.ass"), ass, new UTF8Encoding(false), ct);
+        var clipStartSec = 0.0;
         var manifest = new StringBuilder("ffconcat version 1.0\n");
         for (var i = 0; i < clips.Count; i++)
         {
@@ -156,12 +163,18 @@ public static class ConcertExporter
                 }
             }
 
+            var clipEndSec = clipStartSec + frames / (double)report.Fps;
+            // The ass filter reads film time: shift the clip to its place in the film and back afterwards.
+            var titleFilter = titleEvents.Any(t => t.StartSec < clipEndSec && clipStartSec < t.EndSec)
+                ? $"setpts=PTS+{clipStartSec.ToString("0.000000", CultureInfo.InvariantCulture)}/TB,ass=titles.ass,setpts=PTS-STARTPTS,"
+                : "";
+            clipStartSec = clipEndSec;
             var rateStr = rate.ToString("0.000000000", CultureInfo.InvariantCulture);
             var tpadDur = (1.0 / report.Fps).ToString("0.000000", CultureInfo.InvariantCulture);
             var filters =
                 $"setpts=(PTS-STARTPTS)*{rateStr},fps={report.Fps}," +
                 $"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2," +
-                $"{adjust}pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p," +
+                $"{adjust}pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,{titleFilter}format=yuv420p," +
                 $"tpad=stop_mode=clone:stop_duration={tpadDur}";
 
             var clipOut = Path.Combine(workspace, $"video-{i}.mp4");
@@ -171,7 +184,7 @@ public static class ConcertExporter
                 "-video_track_timescale", (report.Fps * 1000).ToString(CultureInfo.InvariantCulture),
                 clipOut
             ]);
-            await RunFfmpegAsync(args, ct);
+            await RunFfmpegAsync(args, ct, workingDirectory: workspace);
             manifest.Append($"file video-{i}.mp4\n");
             steps.Done();
         }
@@ -250,10 +263,11 @@ public static class ConcertExporter
         return gaps;
     }
 
-    private static async Task RunFfmpegAsync(List<string> args, CancellationToken ct)
+    private static async Task RunFfmpegAsync(List<string> args, CancellationToken ct, string? workingDirectory = null)
     {
         var psi = new ProcessStartInfo("ffmpeg")
         {
+            WorkingDirectory = workingDirectory ?? "",
             RedirectStandardError = true,
             RedirectStandardOutput = true,
             UseShellExecute = false,

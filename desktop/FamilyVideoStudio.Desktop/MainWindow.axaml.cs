@@ -73,6 +73,7 @@ public partial class MainWindow : Window
             _mpv.Dispose();
         };
 
+        InitializeTitles();
         InitializeCameraSwitching();
         InitializeTimeline();
         InitializePresets();
@@ -278,6 +279,9 @@ public partial class MainWindow : Window
                     _liveBrightness[rec] = level;
             }
             Timeline.SetSelection(null, null);
+            Timeline.SelectTitle(null);
+            _titleCommitTimer.Stop();
+            ShowTitlePanel(null);
             Timeline.SetProject(_project);
             Timeline.ZoomToFit();
             LoadTimelineWaveforms();
@@ -353,7 +357,7 @@ public partial class MainWindow : Window
         var seekSec = MpvEdlBuilder.MapOriginalFrameToOutputTime(_activeEdl.Segments, keepFrame, _project.Synchronization.Fps);
         if (_mpv.IsInitialized)
         {
-            _mpv.LoadEdl(videoPath, hasAudioEntries ? audioPath : null, seekSeconds: seekSec, autoPlay: autoPlay);
+            _mpv.LoadEdl(videoPath, hasAudioEntries ? audioPath : null, seekSeconds: seekSec, autoPlay: autoPlay, subtitlePath: WriteTitleSubtitles());
         }
         UpdateMonitorHud(keepFrame);
         ApplyLiveBrightnessForFrame(keepFrame);
@@ -1020,6 +1024,7 @@ public partial class MainWindow : Window
     private void StepHistory(bool redo)
     {
         if (_project?.Draft is null || _busy) return;
+        CommitPendingTitleEdit(); // a title change still waiting for its pause in typing is undone as one step
         var current = ConcertDraftEngine.CaptureSnapshot(_project.Draft);
         DraftSnapshot target;
         if (!(redo ? _history.TryRedo(current, out target) : _history.TryUndo(current, out target))) return;
@@ -1032,6 +1037,8 @@ public partial class MainWindow : Window
             UpdateProjectHeader();
             UpdateCutButtons();
             ReloadPlayback(keepFrame: Timeline.PlayheadFrame, autoPlay: false);
+            if (_project.Draft.Titles?.Any(t => t.Id == Timeline.SelectedTitleId) != true) Timeline.SelectTitle(null);
+            ShowTitlePanel(Timeline.SelectedTitleId);
             Announce(redo ? "Änderung wiederhergestellt." : "Letzte Änderung rückgängig gemacht.");
         }
         catch (Exception ex)
@@ -1377,6 +1384,11 @@ public partial class MainWindow : Window
         else if (e.Key == Key.O)
         {
             OnSetOutClick(this, e);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Delete && Timeline.SelectedTitleId is { } titleId)
+        {
+            DeleteTitle(titleId);
             e.Handled = true;
         }
         else if ((e.Key == Key.Delete || e.Key == Key.Back) && Timeline.Selection.HasValue)

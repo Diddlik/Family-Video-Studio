@@ -118,6 +118,9 @@
               </ScrollViewer>
             </Border>
 
+            <!-- Title of the timeline's title track (Ticket 23), built in MainWindow.Titles.cs -->
+            <Border x:Name="TitlePanelHost" IsVisible="False" Background="#1B1626" BorderBrush="#6D3FA8" BorderThickness="1" CornerRadius="6" Padding="10" />
+
             <!-- Smart-Cut & KI-Regie -->
             <Border BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="0,10,0,0">
               <TextBlock Text="SMART-SCHNITT &amp; KI-REGIE (LOKAL)" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" />
