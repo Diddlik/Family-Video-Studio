@@ -138,6 +138,31 @@ public sealed class ConcertCoreTests : IDisposable
     }
 
     [Fact]
+    public void MpvEdlBuilder_PutsCardPreviewsOverTheFilmOrInFrontOfIt()
+    {
+        var project = SampleProject(TestSources.Placeholder("Bühne.mov"), TestSources.Placeholder("Seite.mov"));
+        ConcertDraftEngine.ApplyCut(project, 50, 100, "break"); // film: 0–50 and 100–150, 4 s
+
+        // Over the film: the first 1.5 s show the card file, the film continues 1.5 s into its first clip.
+        var over = MpvEdlBuilder.Build(project, skipCuts: true, intro: new CardPreviewPart("C:/k/intro.mp4", 1.5, Alone: false));
+        var lines = over.VideoEdl.Split('\n').Where(l => l.StartsWith('%')).ToList();
+        Assert.EndsWith("intro.mp4,0.000000,1.500000", lines[0]);
+        Assert.EndsWith(",1.500000,0.500000", lines[1]);
+        Assert.Equal(4.0, over.TotalDurationSeconds, 3);
+        Assert.Equal(0.0, over.Segments[0].OutputStartSec);
+
+        // Alone with silence: the film moves back by the card, and the sound starts with silence.
+        var alone = MpvEdlBuilder.Build(project, skipCuts: true, null, "C:/k/silence.wav",
+            intro: new CardPreviewPart("C:/k/intro.mp4", 2, Alone: true), outro: new CardPreviewPart("C:/k/outro.mp4", 3, Alone: true));
+        Assert.Equal(9.0, alone.TotalDurationSeconds, 3);
+        Assert.Equal(2.0, alone.Segments[0].OutputStartSec, 3);
+        Assert.Equal(2.0, MpvEdlBuilder.MapOriginalFrameToOutputTime(alone.Segments, 0, 25), 3);
+        Assert.StartsWith("%16%C:/k/silence.wav,0.000000,2.000000", alone.AudioEdl.Split('\n')[2]);
+        Assert.EndsWith("outro.mp4,0.000000,3.000000", alone.VideoEdl.TrimEnd('\n').Split('\n')[^1]);
+        Assert.EndsWith("silence.wav,0.000000,3.000000", alone.AudioEdl.TrimEnd('\n').Split('\n')[^1]);
+    }
+
+    [Fact]
     public void MpvEdlBuilder_EncodesUtf8Paths_AndMapsCutTimelineAccurately()
     {
         // The validator checks the file identity, so the sources must exist: a local path with comma and umlaut.

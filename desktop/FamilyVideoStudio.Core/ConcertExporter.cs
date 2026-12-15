@@ -48,12 +48,34 @@ public static class ConcertExporter
         // Next to the result, so the finished file is moved, not copied, even on another drive.
         var workspace = Path.Combine(exportDir, $".concert-render-{Guid.NewGuid():N}");
         Directory.CreateDirectory(workspace);
-        var steps = new ExportSteps(progress, draft.Video.Count + draft.Audio.Count + 1);
+        var cards = new List<(TitleCard Card, bool Intro)>();
+        if (draft.Intro is { } introCard) cards.Add((introCard, true));
+        if (draft.Outro is { } outroCard) cards.Add((outroCard, false));
+        var steps = new ExportSteps(progress, draft.Video.Count + draft.Audio.Count + 1 + cards.Count);
 
         try
         {
-            var videoConcat = await RenderVideoClipsAsync(workspace, report, draft, settings, steps, cancellationToken);
-            var audioConcat = await RenderAudioClipsAsync(workspace, report, draft.Audio, steps, cancellationToken);
+            var timing = CardTiming.Of(draft, report.Fps);
+            var layers = new List<CardLayer>();
+            foreach (var (card, intro) in cards)
+            {
+                steps.Report(intro ? "Titelkarte wird gestaltet …" : "Abspann wird gestaltet …");
+                var path = Path.Combine(workspace, intro ? "card-intro.mkv" : "card-outro.mkv");
+                await TitleCardRenderer.RenderLayerAsync(project, card, intro, settings.Width, settings.Height, path, cancellationToken);
+                layers.Add(new CardLayer(card, intro, path, intro ? timing.IntroStart : timing.OutroStart));
+                steps.Done();
+            }
+            var videoConcat = await RenderVideoClipsAsync(workspace, report, draft, settings, steps, cancellationToken, layers);
+            var audioConcat = await RenderAudioClipsAsync(workspace, report, draft.Audio, steps, cancellationToken, layers);
+            // The title card is the picture of the file in Explorer and in players; without one, the closing card.
+            string? cover = null;
+            if (layers.FirstOrDefault() is { } coverLayer)
+            {
+                cover = Path.Combine(workspace, "cover.jpg");
+                var coverWidth = Math.Min(settings.Width, 1920);
+                var coverHeight = (int)Math.Round(coverWidth * settings.Height / (double)settings.Width / 2) * 2;
+                await TitleCardRenderer.RenderCoverAsync(coverLayer.Path, coverLayer.Card, coverWidth, coverHeight, cover, cancellationToken);
+            }
             var provisional = Path.Combine(workspace, "concert.mp4");
 
             steps.Report("Fertige Datei wird zusammengesetzt …");
@@ -61,11 +83,15 @@ public static class ConcertExporter
                 "-nostdin", "-xerror", "-n",
                 "-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-i", videoConcat,
                 "-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-i", audioConcat,
-                "-map", "0:v:0", "-map", "1:a:0",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", $"{settings.AudioBitrateKbps}k", "-movflags", "+faststart",
             ];
+            if (cover is not null)
+                mux.AddRange(["-i", cover]);
+            mux.AddRange(["-map", "0:v:0", "-map", "1:a:0"]);
+            if (cover is not null)
+                mux.AddRange(["-map", "2:v:0", "-c:v:1", "mjpeg", "-disposition:v:1", "attached_pic"]);
+            mux.AddRange(["-c:v:0", "copy", "-c:a", "aac", "-b:a", $"{settings.AudioBitrateKbps}k", "-movflags", "+faststart"]);
             if (settings.Codec == ExportCodec.Hevc)
-                mux.AddRange(["-tag:v", "hvc1"]);
+                mux.AddRange(["-tag:v:0", "hvc1"]);
             mux.Add(provisional);
             await RunFfmpegAsync(mux, cancellationToken);
             steps.Done();
@@ -80,7 +106,7 @@ public static class ConcertExporter
 
             File.Move(provisional, finalPath, overwrite: true);
 
-            var gaps = ComputeExportGaps(draft, report);
+            var gaps = ComputeExportGaps(draft, report, (int)Math.Round(timing.FilmOffset * report.Fps));
             var info = new FinalExportInfo
             {
                 Digest = draft.Digest,
@@ -115,9 +141,18 @@ public static class ConcertExporter
         return (approval, project.Draft!, project.Synchronization!);
     }
 
-    private static async Task<string> RenderVideoClipsAsync(
-        string workspace, SyncReport report, DraftDocument draft, ExportSettings settings, ExportSteps steps, CancellationToken ct)
+    /// <summary>A rendered card: where it starts in the concert film, or that it stands alone before or after it.</summary>
+    private sealed record CardLayer(TitleCard Card, bool Intro, string Path, double FilmStart)
     {
+        public bool Alone => Card.Audio == TitleCard.AudioSilence;
+    }
+
+    private static async Task<string> RenderVideoClipsAsync(
+        string workspace, SyncReport report, DraftDocument draft, ExportSettings settings, ExportSteps steps, CancellationToken ct,
+        IReadOnlyList<CardLayer> cards)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        var overFilm = cards.Where(c => !c.Alone).ToList();
         var (clips, brightness) = (draft.Video, draft.Brightness);
         var (width, height) = (settings.Width, settings.Height);
         // Titles are burnt in while each clip is encoded anyway, so they cost no extra pass.
@@ -128,6 +163,8 @@ public static class ConcertExporter
             await File.WriteAllTextAsync(Path.Combine(workspace, "titles.ass"), ass, new UTF8Encoding(false), ct);
         var clipStartSec = 0.0;
         var manifest = new StringBuilder("ffconcat version 1.0\n");
+        foreach (var card in cards.Where(c => c.Alone && c.Intro))
+            manifest.Append($"file {await RenderAloneCardAsync(card)}\n");
         for (var i = 0; i < clips.Count; i++)
         {
             steps.Report($"Bild: Clip {i + 1} von {clips.Count} ({settings.EncoderName}) …");
@@ -171,15 +208,33 @@ public static class ConcertExporter
             clipStartSec = clipEndSec;
             var rateStr = rate.ToString("0.000000000", CultureInfo.InvariantCulture);
             var tpadDur = (1.0 / report.Fps).ToString("0.000000", CultureInfo.InvariantCulture);
-            var filters =
+            var picture =
                 $"setpts=(PTS-STARTPTS)*{rateStr},fps={report.Fps}," +
                 $"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2," +
-                $"{adjust}pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,{titleFilter}format=yuv420p," +
-                $"tpad=stop_mode=clone:stop_duration={tpadDur}";
+                $"{adjust}pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1";
+            var finish = $"{titleFilter}format=yuv420p,tpad=stop_mode=clone:stop_duration={tpadDur}";
+            var clipFilmStart = clipEndSec - frames / (double)report.Fps;
+            // A card over the film is laid onto every clip it touches, at its place in the film; titles stay on top.
+            var card = overFilm.FirstOrDefault(c =>
+                c.FilmStart < clipEndSec && clipFilmStart < c.FilmStart + CardTiming.CardFrames(c.Card, report.Fps) / (double)report.Fps);
+            if (card is not null)
+            {
+                var skip = Math.Max(0, clipFilmStart - card.FilmStart);
+                var lead = Math.Max(0, card.FilmStart - clipFilmStart);
+                args.AddRange(["-ss", skip.ToString("0.000000", inv), "-i", card.Path]);
+                args.AddRange(["-filter_complex",
+                    $"[{mapping}]{picture}[film];[1:v]setpts=PTS-STARTPTS+{lead.ToString("0.000000", inv)}/TB[card];" +
+                    $"[film][card]overlay=eof_action=pass:repeatlast=0,{finish}[out]",
+                    "-map", "[out]"]);
+            }
+            else
+            {
+                args.AddRange(["-map", mapping, "-vf", $"{picture},{finish}"]);
+            }
 
             var clipOut = Path.Combine(workspace, $"video-{i}.mp4");
             args.AddRange([
-                "-map", mapping, "-vf", filters, "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
+                "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
                 .. settings.VideoEncoderArguments(),
                 "-video_track_timescale", (report.Fps * 1000).ToString(CultureInfo.InvariantCulture),
                 clipOut
@@ -188,15 +243,48 @@ public static class ConcertExporter
             manifest.Append($"file video-{i}.mp4\n");
             steps.Done();
         }
+        foreach (var card in cards.Where(c => c.Alone && !c.Intro))
+            manifest.Append($"file {await RenderAloneCardAsync(card)}\n");
         var manifestPath = Path.Combine(workspace, "video.ffconcat");
         await File.WriteAllTextAsync(manifestPath, manifest.ToString(), Encoding.ASCII, ct);
         return manifestPath;
+
+        // A card that stands alone: over black, encoded like the clips so the concat can copy it.
+        async Task<string> RenderAloneCardAsync(CardLayer card)
+        {
+            var name = card.Intro ? "video-card-intro.mp4" : "video-card-outro.mp4";
+            var frames = CardTiming.CardFrames(card.Card, report.Fps);
+            await RunFfmpegAsync([
+                "-nostdin", "-xerror", "-n", "-filter_threads", "1",
+                "-f", "lavfi", "-i", $"color=black:s={width}x{height}:r={report.Fps}",
+                "-i", card.Path,
+                "-filter_complex", "[0:v][1:v]overlay=eof_action=pass:repeatlast=0,setsar=1,format=yuv420p[out]", "-map", "[out]",
+                "-frames:v", frames.ToString(inv),
+                .. settings.VideoEncoderArguments(),
+                "-video_track_timescale", (report.Fps * 1000).ToString(inv),
+                Path.Combine(workspace, name),
+            ], ct, workingDirectory: workspace);
+            return name;
+        }
     }
 
     private static async Task<string> RenderAudioClipsAsync(
-        string workspace, SyncReport report, List<MediaSpan> clips, ExportSteps steps, CancellationToken ct)
+        string workspace, SyncReport report, List<MediaSpan> clips, ExportSteps steps, CancellationToken ct,
+        IReadOnlyList<CardLayer> cards)
     {
         var manifest = new StringBuilder("ffconcat version 1.0\n");
+        // Cards that stand alone get silence of exactly their length, so picture and sound stay together.
+        async Task Silence(CardLayer card)
+        {
+            var name = card.Intro ? "audio-card-intro.wav" : "audio-card-outro.wav";
+            var samples = CardTiming.CardFrames(card.Card, report.Fps) * (SampleRate / report.Fps);
+            await RunFfmpegAsync([
+                "-nostdin", "-xerror", "-n", "-f", "lavfi", "-i", $"anullsrc=r={SampleRate}:cl=stereo",
+                "-af", $"atrim=end_sample={samples}", "-c:a", "pcm_s16le", Path.Combine(workspace, name),
+            ], ct);
+            manifest.Append($"file {name}\n");
+        }
+        foreach (var card in cards.Where(c => c.Alone && c.Intro)) await Silence(card);
         for (var i = 0; i < clips.Count; i++)
         {
             steps.Report($"Ton: Abschnitt {i + 1} von {clips.Count} …");
@@ -238,12 +326,13 @@ public static class ConcertExporter
             manifest.Append($"file audio-{i}.wav\n");
             steps.Done();
         }
+        foreach (var card in cards.Where(c => c.Alone && !c.Intro)) await Silence(card);
         var manifestPath = Path.Combine(workspace, "audio.ffconcat");
         await File.WriteAllTextAsync(manifestPath, manifest.ToString(), Encoding.ASCII, ct);
         return manifestPath;
     }
 
-    private static List<ExportGapInfo> ComputeExportGaps(DraftDocument draft, SyncReport report)
+    private static List<ExportGapInfo> ComputeExportGaps(DraftDocument draft, SyncReport report, int introFrames)
     {
         var gaps = new List<ExportGapInfo>();
         foreach (var w in draft.Warnings)
@@ -256,8 +345,8 @@ public static class ConcertExporter
                 Kind = w.Kind,
                 StartFrame = w.StartFrame,
                 EndFrame = w.EndFrame,
-                ExportStartFrame = w.StartFrame - report.StartFrame - removed,
-                ExportEndFrame = w.EndFrame - report.StartFrame - removed,
+                ExportStartFrame = w.StartFrame - report.StartFrame - removed + introFrames,
+                ExportEndFrame = w.EndFrame - report.StartFrame - removed + introFrames,
             });
         }
         return gaps;

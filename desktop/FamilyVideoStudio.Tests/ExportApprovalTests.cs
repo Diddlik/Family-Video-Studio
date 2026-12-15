@@ -327,6 +327,99 @@ public sealed class ExportApprovalTests : IDisposable
         Assert.True(Luma(info.Path, 5.5, 64, 90) < 130);
     }
 
+    private static TitleCard WhiteCard(string audio) => new()
+    {
+        Text = "", Background = TitleCard.BackgroundColor, Color = "#FFFFFF", DurationMs = 2000, FadeMs = 400, Audio = audio,
+    };
+
+    [Fact]
+    public async Task CardOverTheFilm_KeepsTheLength_BlendsIntoTheFilm_AndBecomesTheCover()
+    {
+        var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.SetCards(project, WhiteCard(TitleCard.AudioOver), null);
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+
+        var info = await ConcertExporter.ExportMp4Async(project, _tempDir, ExportSettings.Legacy(320, 180));
+
+        Assert.Equal(6.0, Duration(info.Path), 1);
+        Assert.True(Luma(info.Path, 0.5, 20, 20) > 240, "Die Karte deckt den Filmanfang.");
+        Assert.True(Luma(info.Path, 3.0, 20, 20) < 130, "Danach läuft der Film.");
+        var streams = Probe(info.Path);
+        Assert.Contains("codec_name=mjpeg", streams); // the cover
+        Assert.Contains("codec_name=aac", streams);
+    }
+
+    [Fact]
+    public async Task CardsThatStandAlone_MakeTheFilmLonger_WithSilence()
+    {
+        var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.SetCards(project, WhiteCard(TitleCard.AudioSilence), WhiteCard(TitleCard.AudioSilence));
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+
+        var info = await ConcertExporter.ExportMp4Async(project, _tempDir, ExportSettings.Legacy(320, 180));
+
+        Assert.Equal(10.0, Duration(info.Path), 1);
+        Assert.True(Luma(info.Path, 1.0, 20, 20) > 240, "Titelkarte vor dem Film.");
+        Assert.True(Luma(info.Path, 0.05, 20, 20) < 100, "Sie kommt aus dem Schwarz.");
+        Assert.True(Luma(info.Path, 5.0, 20, 20) < 130, "Dann der Film.");
+        Assert.True(Luma(info.Path, 9.0, 20, 20) > 240, "Abspann nach dem Film.");
+        Assert.Equal(Duration(info.Path, "a:0"), Duration(info.Path, "v:0"), 1);
+    }
+
+    [Fact]
+    public void Cards_ChangeTheDigest_UndoAndRejectInvalidValues()
+    {
+        var project = Project(masterAudioEnd: 150);
+        var before = project.Draft!.Digest;
+        ConcertDraftEngine.SetCards(project, null, null);
+        Assert.Equal(before, project.Draft.Digest); // no cards: same digest as before ticket 25
+        var snapshot = ConcertDraftEngine.CaptureSnapshot(project.Draft);
+
+        ConcertDraftEngine.SetCards(project, TitleCard.Create(intro: true), null);
+        Assert.NotEqual(before, project.Draft.Digest);
+        Assert.Throws<InvalidOperationException>(() => ConcertDraftEngine.SetCards(project, new TitleCard { DurationMs = 2000, FadeMs = 1500 }, null));
+        Assert.Throws<InvalidOperationException>(() => ConcertDraftEngine.SetCards(project, new TitleCard { DurationMs = 5000 }, new TitleCard { DurationMs = 5000 }));
+        Assert.Throws<InvalidOperationException>(() => ConcertDraftEngine.SetCards(project, new TitleCard { Background = TitleCard.BackgroundImage }, null));
+        Assert.NotNull(project.Draft.Intro); // a rejected change keeps the card
+
+        ConcertDraftEngine.RestoreSnapshot(project, snapshot);
+        Assert.Null(project.Draft.Intro);
+        Assert.Equal(before, project.Draft.Digest);
+    }
+
+    [Fact]
+    public async Task CardPreview_ShowsTheCardOverTheFilmAndIsCached()
+    {
+        var project = Project(masterAudioEnd: 150);
+        var card = WhiteCard(TitleCard.AudioOver);
+        ConcertDraftEngine.SetCards(project, card, null);
+        var dir = Path.Combine(_tempDir, "preview");
+
+        var path = await CardPreviewRenderer.RenderAsync(project, card, intro: true, dir, CancellationToken.None);
+
+        Assert.Equal(2.0, Duration(path), 1);
+        Assert.True(Luma(path, 0.5, 20, 20) > 240);
+        Assert.True(Luma(path, 1.95, 20, 20) < 200, "Am Ende blendet die Karte in den Film.");
+        Assert.Equal(path, await CardPreviewRenderer.RenderAsync(project, card, intro: true, dir, CancellationToken.None));
+        Assert.Single(Directory.GetFiles(dir)); // no leftovers
+        Assert.NotEqual(path, CardPreviewRenderer.FileFor(project, new TitleCard { Text = "anders", Background = TitleCard.BackgroundColor, Color = "#FFFFFF", DurationMs = 2000, FadeMs = 400 }, true, dir));
+    }
+
+    private static double Duration(string path, string? stream = null)
+    {
+        var psi = new ProcessStartInfo("ffprobe") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        var args = stream is null
+            ? new[] { "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path }
+            : ["-v", "error", "-select_streams", stream, "-show_entries", "stream=duration", "-of", "csv=p=0", path];
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var text = p.StandardOutput.ReadToEnd().Trim();
+        p.WaitForExit();
+        return double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private static int CenterLuma(string path, double seconds) => Luma(path, seconds, 160, 90);
 
     private static int Luma(string path, double seconds, int x, int y)

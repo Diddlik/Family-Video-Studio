@@ -30,12 +30,12 @@ Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgeset
 - [20 · Signal-Analyse zwischenspeichern](issues/20-signalanalyse-zwischenspeichern.md)
 - [21 · Erweiterter Export: Auflösung, Codec, Qualität](issues/21-export-einstellungen.md)
 - [22 · Speichern unter, Versionen und gesperrte App beim Export](issues/22-versionen-speichern-unter.md)
+- [23 · Textspur mit Titeln und Live-Vorschau](issues/23-textspur-titel.md)
+- [24 · Keyframes für Titel und Fenster „Platzieren“](issues/24-keyframes-platzieren.md)
+- [25 · Titelkarten am Anfang und Ende, MP4-Vorschaubild](issues/25-titelkarten-cover.md)
 
 ## Offen, nach Priorität
 
 - [11 · KI-Szenenerkennung als Grundlage für den automatischen Schnitt](issues/11-ki-szenenerkennung.md)
 - [14 · Regie-Prompts als Vorlage speichern und Verlauf](issues/14-prompt-vorlagen-verlauf.md)
-- [23 · Textspur mit Titeln und Live-Vorschau](issues/23-textspur-titel.md)
-- [24 · Keyframes für Titel und Fenster „Platzieren“](issues/24-keyframes-platzieren.md)
-- [25 · Titelkarten am Anfang und Ende, MP4-Vorschaubild](issues/25-titelkarten-cover.md)
 - [26 · Übergänge: fünf Standards, Projektregel und Ausnahmen](issues/26-uebergaenge.md)

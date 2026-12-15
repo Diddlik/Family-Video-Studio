@@ -17,13 +17,20 @@ public sealed record MpvEdlPlan(
     IReadOnlyList<PlaybackSegmentMap> Segments,
     double TotalDurationSeconds);
 
+/// <summary>Rendered previews of the cards (ticket 25) that replace the film start or end, or stand before or after it.</summary>
+public sealed record CardPreviewPart(string Path, double Seconds, bool Alone);
+
 public static class MpvEdlBuilder
 {
+    private sealed record VideoEntry(string Path, double Seek, double OutStart, double OutDur, double Rate, bool Placeholder);
+
     public static MpvEdlPlan Build(
         ProjectDocument project,
         bool skipCuts,
         string? blackPlaceholderPath = null,
-        string? silencePlaceholderPath = null)
+        string? silencePlaceholderPath = null,
+        CardPreviewPart? intro = null,
+        CardPreviewPart? outro = null)
     {
         var report = project.Synchronization
             ?? throw new InvalidOperationException("Das Projekt hat keine Synchronisation.");
@@ -36,6 +43,7 @@ public static class MpvEdlBuilder
 
         var videoSb = new StringBuilder("# mpv EDL v0\n!delay_open,media_type=video\n");
         var segments = new List<PlaybackSegmentMap>();
+        var entries = new List<VideoEntry>();
         var cursorSec = 0.0;
 
         foreach (var clip in videoClips)
@@ -46,17 +54,14 @@ public static class MpvEdlBuilder
             if (clip.Recording is null || clip.SourceIndex is null)
             {
                 if (!string.IsNullOrEmpty(blackPlaceholderPath))
-                {
-                    AppendRepeatedPlaceholder(videoSb, blackPlaceholderPath, durSec, 10.0);
-                }
+                    entries.Add(new VideoEntry(blackPlaceholderPath, 0, cursorSec, durSec, 1, true));
             }
             else
             {
                 var source = report.Recordings[clip.Recording][clip.SourceIndex.Value];
                 var rate = source.Rate > 0 ? source.Rate : 1.0;
                 var seek = Math.Max(0.0, (clip.StartFrame / (double)report.Fps - source.OffsetSeconds) / rate);
-                var len = durSec / rate;
-                AppendEntry(videoSb, source.Path, seek, len);
+                entries.Add(new VideoEntry(source.Path, seek, cursorSec, durSec, rate, false));
             }
 
             segments.Add(new PlaybackSegmentMap(
@@ -68,7 +73,41 @@ public static class MpvEdlBuilder
             cursorSec += durSec;
         }
 
+        // Cards over the film replace its picture; cards that stand alone push the film back and play silence.
+        var filmSeconds = cursorSec;
+        foreach (var (card, isIntro) in new[] { (intro, true), (outro, false) })
+        {
+            if (card is null || card.Seconds <= 0) continue;
+            if (card.Alone)
+            {
+                if (isIntro)
+                {
+                    entries = entries.Select(e => e with { OutStart = e.OutStart + card.Seconds }).ToList();
+                    segments = segments.Select(s => s with { OutputStartSec = s.OutputStartSec + card.Seconds, OutputEndSec = s.OutputEndSec + card.Seconds }).ToList();
+                    entries.Insert(0, new VideoEntry(card.Path, 0, 0, card.Seconds, 1, false));
+                }
+                else
+                {
+                    entries.Add(new VideoEntry(card.Path, 0, entries.Count > 0 ? entries[^1].OutStart + entries[^1].OutDur : 0, card.Seconds, 1, false));
+                }
+                cursorSec += card.Seconds;
+            }
+            else
+            {
+                var offset = intro is { Alone: true } ? intro.Seconds : 0;
+                var from = offset + (isIntro ? 0 : Math.Max(0, filmSeconds - card.Seconds));
+                entries = ReplaceRange(entries, from, Math.Min(from + card.Seconds, offset + filmSeconds), card.Path);
+            }
+        }
+        foreach (var e in entries)
+        {
+            if (e.Placeholder) AppendRepeatedPlaceholder(videoSb, e.Path, e.OutDur, 10.0);
+            else AppendEntry(videoSb, e.Path, e.Seek, e.OutDur / e.Rate);
+        }
+
         var audioSb = new StringBuilder("# mpv EDL v0\n!delay_open,media_type=audio\n");
+        if (intro is { Alone: true } && silencePlaceholderPath is not null)
+            AppendRepeatedPlaceholder(audioSb, silencePlaceholderPath, intro.Seconds, 10.0);
         foreach (var clip in audioClips)
         {
             var durSec = (clip.EndFrame - clip.StartFrame) / (double)report.Fps;
@@ -91,7 +130,30 @@ public static class MpvEdlBuilder
             }
         }
 
+        if (outro is { Alone: true } && silencePlaceholderPath is not null)
+            AppendRepeatedPlaceholder(audioSb, silencePlaceholderPath, outro.Seconds, 10.0);
+
         return new MpvEdlPlan(videoSb.ToString(), audioSb.ToString(), segments, cursorSec);
+    }
+
+    /// <summary>Puts <paramref name="path"/> in place of the picture between two film times, trimming the entries around it.</summary>
+    private static List<VideoEntry> ReplaceRange(List<VideoEntry> entries, double from, double to, string path)
+    {
+        var result = new List<VideoEntry>();
+        foreach (var e in entries)
+        {
+            var end = e.OutStart + e.OutDur;
+            if (end <= from + 1e-6 || e.OutStart >= to - 1e-6) { result.Add(e); continue; }
+            if (e.OutStart < from)
+                result.Add(e with { OutDur = from - e.OutStart });
+            if (end > to)
+            {
+                var skip = to - e.OutStart;
+                result.Add(e with { OutStart = to, OutDur = end - to, Seek = e.Placeholder ? 0 : e.Seek + skip / e.Rate });
+            }
+        }
+        result.Add(new VideoEntry(path, 0, from, to - from, 1, false));
+        return result.OrderBy(e => e.OutStart).ToList();
     }
 
     private static void AppendRepeatedPlaceholder(StringBuilder sb, string path, double totalSeconds, double chunkSeconds)

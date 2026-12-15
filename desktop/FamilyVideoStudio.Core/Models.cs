@@ -360,6 +360,16 @@ public sealed class DraftDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<TitleSpan>? Titles { get; set; }
 
+    /// <summary>Title card at the start of the film (ticket 25), or null.</summary>
+    [JsonPropertyName("intro")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TitleCard? Intro { get; set; }
+
+    /// <summary>Closing card at the end of the film (ticket 25), or null.</summary>
+    [JsonPropertyName("outro")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TitleCard? Outro { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }

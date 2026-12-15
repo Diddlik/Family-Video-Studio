@@ -8,7 +8,9 @@ public sealed record DraftSnapshot(
     List<SectionSpan> Sections,
     List<FrameSpan> Cuts,
     List<MediaSpan> Video,
-    List<TitleSpan>? Titles = null);
+    List<TitleSpan>? Titles = null,
+    TitleCard? Intro = null,
+    TitleCard? Outro = null);
 
 public static class ConcertDraftEngine
 {
@@ -23,7 +25,9 @@ public static class ConcertDraftEngine
             draft.Sections.Select(s => s.Clone()).ToList(),
             draft.Cuts.Select(c => c.Clone()).ToList(),
             draft.Video.Select(v => v.Clone()).ToList(),
-            draft.Titles?.Select(t => t.Clone()).ToList());
+            draft.Titles?.Select(t => t.Clone()).ToList(),
+            draft.Intro?.Clone(),
+            draft.Outro?.Clone());
 
     public static int LeadingCutEnd(DraftDocument draft, SyncReport report) =>
         draft.Cuts.Count > 0 && draft.Cuts[0].StartFrame == report.StartFrame
@@ -523,6 +527,8 @@ public static class ConcertDraftEngine
         draft.Cuts = snapshot.Cuts.Select(c => c.Clone()).ToList();
         draft.Video = snapshot.Video.Select(v => v.Clone()).ToList();
         draft.Titles = snapshot.Titles?.Select(t => t.Clone()).ToList();
+        draft.Intro = snapshot.Intro?.Clone();
+        draft.Outro = snapshot.Outro?.Clone();
         FinalizeDraft(project, draft, report);
     }
 
@@ -629,6 +635,9 @@ public static class ConcertDraftEngine
         // Only drafts with titles hash them, so drafts and approvals from before ticket 23 keep their digest.
         if (draft.Titles is { Count: > 0 } titles)
             canonical["titles"] = titles;
+        // Likewise for the cards of ticket 25.
+        if (draft.Intro is not null) canonical["intro"] = draft.Intro;
+        if (draft.Outro is not null) canonical["outro"] = draft.Outro;
         var raw = JsonSerializer.Serialize(canonical);
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(hash).ToLowerInvariant();
@@ -779,6 +788,56 @@ public static class ConcertDraftEngine
         }
     }
 
+    /// <summary>Sets or removes the title card and the closing card; like any edit it withdraws the approval.</summary>
+    public static void SetCards(ProjectDocument project, TitleCard? intro, TitleCard? outro)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        var (oldIntro, oldOutro) = (draft.Intro, draft.Outro);
+        draft.Intro = intro?.Clone();
+        draft.Outro = outro?.Clone();
+        try
+        {
+            ValidateCards(draft, report);
+        }
+        catch
+        {
+            (draft.Intro, draft.Outro) = (oldIntro, oldOutro);
+            throw;
+        }
+        FinalizeDraft(project, draft, report);
+    }
+
+    private static void ValidateCards(DraftDocument draft, SyncReport report)
+    {
+        var film = draft.Video.Sum(c => c.EndFrame - c.StartFrame) * 1000L / report.Fps;
+        long over = 0;
+        foreach (var card in new[] { draft.Intro, draft.Outro })
+        {
+            if (card is null) continue;
+            var s = card.Style;
+            if (card.Text.Length > 500 || card.DurationMs is < 1000 or > 30_000 || card.FadeMs < 0 || card.FadeMs * 2 > card.DurationMs
+                || card.Audio is not (TitleCard.AudioOver or TitleCard.AudioSilence)
+                || card.Background is not (TitleCard.BackgroundColor or TitleCard.BackgroundGradient or TitleCard.BackgroundImage or TitleCard.BackgroundStill)
+                || s.Size is < 8 or > 400 || s.Outline is < 0 or > 60 || s.Shadow is < 0 or > 40
+                || s.FadeInMs is < 0 or > 10_000 || s.FadeOutMs is < 0 or > 10_000
+                || s.Align is not ("left" or "center" or "right") || string.IsNullOrWhiteSpace(s.Font)
+                || !ValidState(new TitleState(s.X, s.Y, s.Scale, s.Opacity, s.Rotation)))
+                throw new InvalidOperationException("Die Titelkarte enthält ungültige Werte (Dauer 1–30 s, Blende höchstens die halbe Dauer).");
+            if (card.Background == TitleCard.BackgroundImage && string.IsNullOrWhiteSpace(card.ImagePath))
+                throw new InvalidOperationException("Wähle ein Bild für den Hintergrund der Titelkarte.");
+            if (card.Background == TitleCard.BackgroundStill && (card.StillFrame is not { } f || f < report.StartFrame || f >= report.EndFrame))
+                throw new InvalidOperationException("Das Standbild der Titelkarte muss im Konzert liegen.");
+            if (card.KenBurns is { } kb && (!ValidView(kb.From) || !ValidView(kb.To) || kb.Easing is not (TitleKeyframe.Linear or TitleKeyframe.Smooth)))
+                throw new InvalidOperationException("Die Ken-Burns-Bewegung enthält ungültige Werte (Zoom 1–4).");
+            if (card.Audio == TitleCard.AudioOver) over += card.DurationMs;
+        }
+        if (over > film)
+            throw new InvalidOperationException("Titelkarte und Abspann, die über dem Film liegen, sind zusammen länger als der Film.");
+    }
+
+    private static bool ValidView(KenBurnsView v) => v.Zoom is >= 1 and <= 4 && v.X is >= 0 and <= 1 && v.Y is >= 0 and <= 1;
+
     private static bool ValidState(TitleState s) =>
         s.X is >= -0.5 and <= 1.5 && s.Y is >= -0.5 and <= 1.5 && s.Scale is >= 0.05 and <= 10
         && s.Opacity is >= 0 and <= 1 && s.Rotation is >= -720 and <= 720;
@@ -794,6 +853,7 @@ public static class ConcertDraftEngine
     {
         ValidateTimeline(draft, report);
         ValidateTitles(draft, report);
+        ValidateCards(draft, report);
         draft.Brightness = NormalizeBrightness(draft.Brightness, project);
         var keep = KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame);
         draft.Audio = Inside(BuildMasterAudio(report), keep);
@@ -896,6 +956,25 @@ public static class ConcertDraftEngine
                 discarded.Add($"Titel „{title.Text.Split('\n')[0]}“ liegt nicht mehr im Konzert.");
         }
         draft.Titles = titles.Count > 0 ? titles : null;
+        // Cards belong to the start and end of the film, not to a moment of the concert; a still outside the concert falls back to colour.
+        foreach (var (card, set) in new (TitleCard?, Action<TitleCard?>)[] { (previous?.Intro, c => draft.Intro = c), (previous?.Outro, c => draft.Outro = c) })
+        {
+            if (card is null) continue;
+            var kept = card.Clone();
+            if (kept.Background == TitleCard.BackgroundStill && (kept.StillFrame is not { } f || f < start || f >= end))
+            {
+                kept.Background = TitleCard.BackgroundGradient;
+                kept.StillFrame = null;
+                discarded.Add("Das Standbild der Titelkarte liegt nicht mehr im Konzert; die Karte hat jetzt einen Farbverlauf.");
+            }
+            set(kept);
+        }
+        try { ValidateCards(draft, report); }
+        catch
+        {
+            draft.Intro = draft.Outro = null;
+            discarded.Add("Titelkarte und Abspann passen nicht mehr in den kürzeren Film und wurden entfernt.");
+        }
         Seal(project, draft, report);
         if (previous is not null && previous.Digest == draft.Digest)
             draft.Preview = previous.Preview;

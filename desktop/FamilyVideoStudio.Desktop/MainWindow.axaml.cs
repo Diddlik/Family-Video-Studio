@@ -320,9 +320,11 @@ public partial class MainWindow : Window
 
         string? blackPath = null;
         string? silencePath = null;
+        var (introCard, outroCard) = CardPreviews();
         var hasGaps = _project.Draft.Warnings.Count > 0
             || _project.Draft.Video.Any(c => c.Recording is null)
-            || _project.Draft.Audio.Any(c => c.Recording is null);
+            || _project.Draft.Audio.Any(c => c.Recording is null)
+            || introCard?.Alone == true || outroCard?.Alone == true; // cards alone play silence
         if (hasGaps)
         {
             var placeholderDir = Path.Combine(Path.GetTempPath(), "FamilyVideoStudio", "placeholders");
@@ -331,7 +333,7 @@ public partial class MainWindow : Window
 
         try
         {
-            _activeEdl = MpvEdlBuilder.Build(_project, _skipCuts, blackPath, silencePath);
+            _activeEdl = MpvEdlBuilder.Build(_project, _skipCuts, blackPath, silencePath, introCard, outroCard);
             _activeEdlDigest = _project.Draft.Digest;
         }
         catch (ConcertDraftValidationException ex)
@@ -583,6 +585,8 @@ public partial class MainWindow : Window
         ExportBtn.IsEnabled = approved && !_busy;
         SaveAsBtn.IsEnabled = _project is not null && !_busy;
         VersionsBtn.IsEnabled = _project is not null && !_busy;
+        IntroCardBtn.IsEnabled = hasDraft && !_busy;
+        OutroCardBtn.IsEnabled = hasDraft && !_busy;
 
         if (!hasDraft)
         {
