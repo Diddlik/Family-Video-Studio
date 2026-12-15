@@ -14,40 +14,61 @@ public static class ConcertExporter
         int width = 1920,
         int height = 1080,
         CancellationToken cancellationToken = default) =>
-        ExportMp4Async(project, projectsDirectory, width, height, afterRender: null, cancellationToken);
+        ExportMp4Async(project, projectsDirectory, ExportSettings.Legacy(width, height), null, null, cancellationToken);
+
+    public static Task<FinalExportInfo> ExportMp4Async(
+        ProjectDocument project,
+        string projectsDirectory,
+        ExportSettings settings,
+        IProgress<ExportProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        ExportMp4Async(project, projectsDirectory, settings, progress, null, cancellationToken);
+
+    /// <summary>Default file in the project's export folder, used when the settings name no path.</summary>
+    public static string DefaultOutputPath(ProjectDocument project, string projectsDirectory) =>
+        Path.Combine(projectsDirectory, "Exporte", project.Id, $"Konzert-{Guid.NewGuid():N}.mp4");
 
     /// <param name="afterRender">Test seam: runs after rendering, before the result is checked again and published.</param>
     internal static async Task<FinalExportInfo> ExportMp4Async(
         ProjectDocument project,
         string projectsDirectory,
-        int width,
-        int height,
+        ExportSettings settings,
+        IProgress<ExportProgress>? progress,
         Func<CancellationToken, Task>? afterRender,
         CancellationToken cancellationToken)
     {
+        settings.Validate();
         var (approval, draft, report) = RequireReviewedExport(project);
 
-        var exportDir = Path.Combine(projectsDirectory, "Exporte", project.Id);
+        var finalPath = Path.GetFullPath(settings.OutputPath ?? DefaultOutputPath(project, projectsDirectory));
+        if (!finalPath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Der Export wird als MP4-Datei gespeichert; der Dateiname muss auf .mp4 enden.");
+        var exportDir = Path.GetDirectoryName(finalPath)!;
         Directory.CreateDirectory(exportDir);
-        var exportId = Guid.NewGuid().ToString("N");
-        var finalPath = Path.Combine(exportDir, $"Konzert-{exportId}.mp4");
-        var workspace = Path.Combine(exportDir, $".concert-render-{exportId}");
+        // Next to the result, so the finished file is moved, not copied, even on another drive.
+        var workspace = Path.Combine(exportDir, $".concert-render-{Guid.NewGuid():N}");
         Directory.CreateDirectory(workspace);
+        var steps = new ExportSteps(progress, draft.Video.Count + draft.Audio.Count + 1);
 
         try
         {
-            var videoConcat = await RenderVideoClipsAsync(workspace, report, draft.Video, draft.Brightness, width, height, cancellationToken);
-            var audioConcat = await RenderAudioClipsAsync(workspace, report, draft.Audio, cancellationToken);
+            var videoConcat = await RenderVideoClipsAsync(workspace, report, draft.Video, draft.Brightness, settings, steps, cancellationToken);
+            var audioConcat = await RenderAudioClipsAsync(workspace, report, draft.Audio, steps, cancellationToken);
             var provisional = Path.Combine(workspace, "concert.mp4");
 
-            await RunFfmpegAsync([
+            steps.Report("Fertige Datei wird zusammengesetzt …");
+            List<string> mux = [
                 "-nostdin", "-xerror", "-n",
                 "-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-i", videoConcat,
                 "-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-i", audioConcat,
                 "-map", "0:v:0", "-map", "1:a:0",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
-                provisional
-            ], cancellationToken);
+                "-c:v", "copy", "-c:a", "aac", "-b:a", $"{settings.AudioBitrateKbps}k", "-movflags", "+faststart",
+            ];
+            if (settings.Codec == ExportCodec.Hevc)
+                mux.AddRange(["-tag:v", "hvc1"]);
+            mux.Add(provisional);
+            await RunFfmpegAsync(mux, cancellationToken);
+            steps.Done();
 
             // The originals or the approval may have changed while rendering, as in the predecessor
             // (studio.py: approved_export after render_concert). The provisional file is deleted with the workspace.
@@ -57,7 +78,7 @@ public static class ConcertExporter
             if (!ReferenceEquals(recheck.Draft, draft) || recheck.Approval.Digest != approval.Digest || recheck.Approval.Mode != approval.Mode)
                 throw new InvalidOperationException("Gib zuerst die aktuelle Schnittfassung frei.");
 
-            File.Move(provisional, finalPath);
+            File.Move(provisional, finalPath, overwrite: true);
 
             var gaps = ComputeExportGaps(draft, report);
             var info = new FinalExportInfo
@@ -65,9 +86,10 @@ public static class ConcertExporter
                 Digest = draft.Digest,
                 Mode = approval.Mode,
                 Path = finalPath,
-                Width = width,
-                Height = height,
+                Width = settings.Width,
+                Height = settings.Height,
                 Fps = report.Fps,
+                Encoder = settings.EncoderName,
                 Gaps = gaps,
             };
             project.FinalExport = info;
@@ -95,11 +117,13 @@ public static class ConcertExporter
 
     private static async Task<string> RenderVideoClipsAsync(
         string workspace, SyncReport report, List<MediaSpan> clips,
-        Dictionary<string, int> brightness, int width, int height, CancellationToken ct)
+        Dictionary<string, int> brightness, ExportSettings settings, ExportSteps steps, CancellationToken ct)
     {
+        var (width, height) = (settings.Width, settings.Height);
         var manifest = new StringBuilder("ffconcat version 1.0\n");
         for (var i = 0; i < clips.Count; i++)
         {
+            steps.Report($"Bild: Clip {i + 1} von {clips.Count} ({settings.EncoderName}) …");
             var clip = clips[i];
             var frames = clip.EndFrame - clip.StartFrame;
             var args = new List<string> { "-nostdin", "-xerror", "-n", "-filter_threads", "1" };
@@ -143,12 +167,13 @@ public static class ConcertExporter
             var clipOut = Path.Combine(workspace, $"video-{i}.mp4");
             args.AddRange([
                 "-map", mapping, "-vf", filters, "-frames:v", frames.ToString(CultureInfo.InvariantCulture),
-                "-c:v", "libx264", "-preset", "veryfast", "-bf", "0",
+                .. settings.VideoEncoderArguments(),
                 "-video_track_timescale", (report.Fps * 1000).ToString(CultureInfo.InvariantCulture),
                 clipOut
             ]);
             await RunFfmpegAsync(args, ct);
             manifest.Append($"file video-{i}.mp4\n");
+            steps.Done();
         }
         var manifestPath = Path.Combine(workspace, "video.ffconcat");
         await File.WriteAllTextAsync(manifestPath, manifest.ToString(), Encoding.ASCII, ct);
@@ -156,11 +181,12 @@ public static class ConcertExporter
     }
 
     private static async Task<string> RenderAudioClipsAsync(
-        string workspace, SyncReport report, List<MediaSpan> clips, CancellationToken ct)
+        string workspace, SyncReport report, List<MediaSpan> clips, ExportSteps steps, CancellationToken ct)
     {
         var manifest = new StringBuilder("ffconcat version 1.0\n");
         for (var i = 0; i < clips.Count; i++)
         {
+            steps.Report($"Ton: Abschnitt {i + 1} von {clips.Count} …");
             var clip = clips[i];
             var frames = clip.EndFrame - clip.StartFrame;
             var samples = frames * (SampleRate / report.Fps);
@@ -197,6 +223,7 @@ public static class ConcertExporter
             args.AddRange(["-map", mapping, "-af", filters, "-c:a", "pcm_s16le", "-rf64", "auto", clipOut]);
             await RunFfmpegAsync(args, ct);
             manifest.Append($"file audio-{i}.wav\n");
+            steps.Done();
         }
         var manifestPath = Path.Combine(workspace, "audio.ffconcat");
         await File.WriteAllTextAsync(manifestPath, manifest.ToString(), Encoding.ASCII, ct);
@@ -239,10 +266,22 @@ public static class ConcertExporter
 
         using var proc = Process.Start(psi)
             ?? throw new InvalidOperationException("ffmpeg konnte nicht gestartet werden.");
-        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
-        await proc.WaitForExitAsync(ct);
+        // Cancelling must stop the encoder, not only stop waiting for it.
+        using var kill = ct.Register(() => { try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { } });
+        var stderrTask = proc.StandardError.ReadToEndAsync(CancellationToken.None);
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        await proc.WaitForExitAsync(CancellationToken.None);
+        ct.ThrowIfCancellationRequested();
         var stderr = await stderrTask;
         if (proc.ExitCode != 0)
             throw new InvalidOperationException($"FFmpeg-Fehler: {(string.IsNullOrWhiteSpace(stderr) ? $"Exitcode {proc.ExitCode}" : stderr.Trim())}");
+    }
+
+    /// <summary>Counts finished steps and reports them; one step per clip and one for the final file.</summary>
+    private sealed class ExportSteps(IProgress<ExportProgress>? progress, int total)
+    {
+        private int _done;
+        public void Report(string text) => progress?.Report(new ExportProgress(_done, total, text));
+        public void Done() => _done++;
     }
 }

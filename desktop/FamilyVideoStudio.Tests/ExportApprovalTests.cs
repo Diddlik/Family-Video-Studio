@@ -150,6 +150,143 @@ public sealed class ExportApprovalTests : IDisposable
         Assert.False(ConcertDraftEngine.IsExportApproved(again));
     }
 
+    [Fact]
+    public async Task Export_WithHevcHighQuality_WritesPlayableHevcToTheChosenPath()
+    {
+        var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+        var target = Path.Combine(_tempDir, "Ausgabe ä", "Sommerkonzert.mp4");
+        var reports = new List<ExportProgress>();
+
+        var info = await ConcertExporter.ExportMp4Async(project, _tempDir, new ExportSettings
+        {
+            Width = 640, Height = 360, Codec = ExportCodec.Hevc, Quality = ExportQuality.High,
+            Speed = ExportSpeed.Fast, AudioBitrateKbps = 128, OutputPath = target,
+        }, new SyncProgress(reports));
+
+        Assert.Equal(target, info.Path);
+        Assert.Equal("libx265", info.Encoder);
+        var probe = Probe(target);
+        Assert.Contains("codec_name=hevc", probe);
+        Assert.Contains("codec_tag_string=hvc1", probe);
+        Assert.Contains("width=640", probe);
+        Assert.Contains("height=360", probe);
+        Assert.Contains("codec_name=aac", probe);
+        Assert.Single(Directory.GetFileSystemEntries(Path.GetDirectoryName(target)!)); // no render workspace left
+        Assert.NotEmpty(reports);
+        Assert.True(reports.Select(r => r.Done).SequenceEqual(reports.Select(r => r.Done).Order()));
+        Assert.Equal(reports[^1].Total - 1, reports[^1].Done); // the last step is the final file
+    }
+
+    [Fact]
+    public async Task Export_WithBitrateTarget_OverwritesAnExistingFile()
+    {
+        var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+        var target = Path.Combine(_tempDir, "Film.mp4");
+        File.WriteAllText(target, "alt");
+
+        await ConcertExporter.ExportMp4Async(project, _tempDir, new ExportSettings
+        {
+            Width = 320, Height = 180, VideoBitrateKbps = 800, Speed = ExportSpeed.Fast, OutputPath = target,
+        });
+
+        Assert.Contains("codec_name=h264", Probe(target));
+    }
+
+    [Fact]
+    public async Task Export_Cancelled_StopsAndLeavesNoFiles()
+    {
+        var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+        var target = Path.Combine(_tempDir, "Abbruch", "Film.mp4");
+        using var cts = new CancellationTokenSource();
+        var progress = new SyncProgress(r => { if (r.Done >= 1) cts.Cancel(); });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ConcertExporter.ExportMp4Async(
+            project, _tempDir, new ExportSettings { Width = 320, Height = 180, OutputPath = target }, progress, cts.Token));
+
+        Assert.Empty(Directory.GetFileSystemEntries(Path.GetDirectoryName(target)!));
+        Assert.Null(project.FinalExport);
+    }
+
+    [Fact]
+    public async Task Export_WithGraphicsCard_WhenOneIsAvailable()
+    {
+        var hardware = await ExportEncoders.DetectHardwareAsync();
+        if (hardware.Count == 0) return; // nothing to check on a computer without a supported graphics card
+        var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+
+        var info = await ConcertExporter.ExportMp4Async(project, _tempDir, new ExportSettings
+        {
+            Width = 640, Height = 360, Codec = ExportCodec.Hevc, Hardware = hardware[0],
+        });
+
+        Assert.Equal($"hevc_{hardware[0]}", info.Encoder);
+        Assert.Contains("codec_name=hevc", Probe(info.Path));
+    }
+
+    [Theory]
+    [InlineData(1920, 1081)]
+    [InlineData(32, 32)]
+    public async Task Export_WithUnsupportedSize_IsRejectedBeforeRendering(int width, int height)
+    {
+        var project = Project(masterAudioEnd: 150);
+        ConcertDraftEngine.MarkPreviewChecked(project);
+        ConcertDraftEngine.ApproveExport(project, incomplete: false);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => ConcertExporter.ExportMp4Async(
+            project, _tempDir, new ExportSettings { Width = width, Height = height }));
+        Assert.False(Directory.Exists(Path.Combine(_tempDir, "Exporte")));
+    }
+
+    [Fact]
+    public void EncoderArguments_FollowCodecQualityAndBitrate()
+    {
+        var x265 = string.Join(' ', new ExportSettings { Codec = ExportCodec.Hevc, Quality = ExportQuality.VeryHigh, Speed = ExportSpeed.Best }.VideoEncoderArguments());
+        Assert.Contains("-c:v libx265 -preset slow -crf 20", x265);
+        var nvenc = string.Join(' ', new ExportSettings { Hardware = HardwareEncoder.Nvidia, VideoBitrateKbps = 10000 }.VideoEncoderArguments());
+        Assert.Contains("-c:v h264_nvenc -preset p5", nvenc);
+        Assert.Contains("-b:v 10000k -maxrate 15000k", nvenc);
+        Assert.DoesNotContain("-cq", nvenc);
+        // A bitrate target gives a size estimate of bitrate × duration.
+        var size = new ExportSettings { VideoBitrateKbps = 8000, AudioBitrateKbps = 192 }.EstimateBytes(60, 25);
+        Assert.Equal((8000 + 192) * 1000L / 8 * 60, size);
+    }
+
+    [Fact]
+    public void OriginalSize_FollowsTheSharpestSource()
+    {
+        Assert.Equal((3840, 2160), ExportSettings.OriginalSize([(1920, 1080), (3840, 2160), (1080, 1920)]));
+        Assert.Equal((1920, 1080), ExportSettings.OriginalSize([(1440, 1080)]));
+        Assert.Equal((1920, 1080), ExportSettings.OriginalSize([(1080, 1920)])); // a portrait phone alone
+        Assert.Equal((1280, 720), ExportSettings.OriginalSize([(1281, 721)]));
+        Assert.Null(ExportSettings.OriginalSize([]));
+    }
+
+    private static string Probe(string path)
+    {
+        var psi = new ProcessStartInfo("ffprobe") { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true };
+        foreach (var a in new[] { "-v", "error", "-show_entries", "stream=codec_name,codec_tag_string,width,height", "-of", "default=nw=1", path })
+            psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var text = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        return text;
+    }
+
+    /// <summary>Reports synchronously, unlike Progress&lt;T&gt;, so the test sees every step in order.</summary>
+    private sealed class SyncProgress(Action<ExportProgress> onReport) : IProgress<ExportProgress>
+    {
+        public SyncProgress(List<ExportProgress> sink) : this(sink.Add) { }
+        public void Report(ExportProgress value) => onReport(value);
+    }
+
     // Two synthetic 6 s cameras; the master audio covers frames 0..masterAudioEnd,
     // so a value below 150 leaves an audio source gap at the end of the concert.
     private ProjectDocument Project(int masterAudioEnd)

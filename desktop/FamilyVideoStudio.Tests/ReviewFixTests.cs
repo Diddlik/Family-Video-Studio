@@ -121,7 +121,7 @@ public sealed class ReviewFixTests : IDisposable
         ConcertDraftEngine.ApproveExport(project, incomplete: false);
 
         var ex = await Assert.ThrowsAsync<ConcertDraftValidationException>(() => ConcertExporter.ExportMp4Async(
-            project, _tempDir, 320, 180,
+            project, _tempDir, ExportSettings.Legacy(320, 180), progress: null,
             afterRender: _ => File.AppendAllTextAsync(cam2, "geändert"),
             cancellationToken: default));
 
@@ -139,7 +139,7 @@ public sealed class ReviewFixTests : IDisposable
         ConcertDraftEngine.ApproveExport(project, incomplete: false);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => ConcertExporter.ExportMp4Async(
-            project, _tempDir, 320, 180,
+            project, _tempDir, ExportSettings.Legacy(320, 180), progress: null,
             afterRender: _ => { project.ExportApproval = null; return Task.CompletedTask; },
             cancellationToken: default));
 

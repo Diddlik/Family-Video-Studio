@@ -10,7 +10,9 @@ public sealed record ProbeResult(
     int? VideoStreamIndex,
     int? AudioStreamIndex,
     string? Error,
-    IReadOnlyList<int>? AudioStreams = null);
+    IReadOnlyList<int>? AudioStreams = null,
+    int? VideoWidth = null,
+    int? VideoHeight = null);
 
 public static class MediaProbe
 {
@@ -60,6 +62,7 @@ public static class MediaProbe
             int? videoIdx = null;
             int? audioIdx = null;
             var audioStreams = new List<int>();
+            int? width = null, height = null;
             if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
             {
                 foreach (var stream in streams.EnumerateArray())
@@ -68,7 +71,16 @@ public static class MediaProbe
                         continue;
                     var type = typeEl.GetString();
                     var idx = idxEl.GetInt32();
-                    if (type == "video" && videoIdx is null) videoIdx = idx;
+                    if (type == "video" && videoIdx is null)
+                    {
+                        videoIdx = idx;
+                        if (stream.TryGetProperty("width", out var wEl) && stream.TryGetProperty("height", out var hEl))
+                        {
+                            (width, height) = (wEl.GetInt32(), hEl.GetInt32());
+                            // Phones store portrait video as landscape plus a rotation.
+                            if (IsQuarterTurn(stream)) (width, height) = (height, width);
+                        }
+                    }
                     else if (type == "audio")
                     {
                         audioIdx ??= idx;
@@ -80,7 +92,7 @@ public static class MediaProbe
             if (duration <= 0 || (videoIdx is null && audioIdx is null))
                 return new ProbeResult(path, 0, videoIdx, audioIdx, "Keine gültige Dauer oder Medienstreams gefunden.");
 
-            return new ProbeResult(path, duration, videoIdx, audioIdx, null, audioStreams);
+            return new ProbeResult(path, duration, videoIdx, audioIdx, null, audioStreams, width, height);
         }
         catch (OperationCanceledException)
         {
@@ -90,5 +102,18 @@ public static class MediaProbe
         {
             return new ProbeResult(path, 0, null, null, ex.Message);
         }
+    }
+
+    private static bool IsQuarterTurn(JsonElement stream)
+    {
+        double rotation = 0;
+        if (stream.TryGetProperty("tags", out var tags) && tags.TryGetProperty("rotate", out var r)
+            && double.TryParse(r.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var tagRotation))
+            rotation = tagRotation;
+        if (stream.TryGetProperty("side_data_list", out var sides) && sides.ValueKind == JsonValueKind.Array)
+            foreach (var side in sides.EnumerateArray())
+                if (side.TryGetProperty("rotation", out var rot) && rot.ValueKind == JsonValueKind.Number)
+                    rotation = rot.GetDouble();
+        return Math.Abs(Math.Round(rotation / 90.0)) % 2 == 1;
     }
 }

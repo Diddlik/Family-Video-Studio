@@ -36,7 +36,7 @@
           <Button x:Name="PickFolderBtn" Content="Ordner …" Click="OnPickFolderClick" />
           <Button x:Name="RefreshBtn" Content="Aktualisieren" Click="OnRefreshProjectsClick" />
           <Button x:Name="ApproveBtn" Content="Geprüfte Fassung freigeben" IsEnabled="False" Click="OnApproveClick" />
-          <Button x:Name="ExportBtn" Content="Finalexport (1080p MP4)" IsEnabled="False" Click="OnExportClick" />
+          <Button x:Name="ExportBtn" Content="Exportieren …" IsEnabled="False" Click="OnExportClick" />
         </StackPanel>
       </Grid>
     </Border>

@@ -54,6 +54,11 @@ public sealed class ProjectDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FinalExportInfo? FinalExport { get; set; }
 
+    /// <summary>The last export settings chosen in the export dialog.</summary>
+    [JsonPropertyName("export_settings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExportSettings? ExportSettings { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
@@ -461,6 +466,11 @@ public sealed class FinalExportInfo
 
     [JsonPropertyName("fps")]
     public int Fps { get; set; }
+
+    /// <summary>The ffmpeg video encoder, e.g. libx264 or hevc_nvenc. Missing in exports before ticket 21.</summary>
+    [JsonPropertyName("encoder")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Encoder { get; set; }
 
     [JsonPropertyName("gaps")]
     public List<ExportGapInfo> Gaps { get; set; } = [];

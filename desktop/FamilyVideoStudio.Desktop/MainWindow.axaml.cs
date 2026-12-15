@@ -1293,25 +1293,61 @@ public partial class MainWindow : Window
     private async void OnExportClick(object? sender, RoutedEventArgs e)
     {
         if (_project?.Draft is null || _busy) return;
-        _busy = true;
         _mpv.Pause();
+        var dialog = new ExportDialog(_project, _project.ExportSettings, DefaultExportPath(_project));
+        await dialog.ShowDialog(this);
+        if (dialog.Result is not { } settings || _project?.Draft is null || _busy) return;
+
+        _busy = true;
         UpdateCutButtons();
-        Announce("Finalexport (1080p MP4) wird aus den Originalen gerendert …");
+        _project.ExportSettings = settings;
+        _analysisCts?.Dispose();
+        _analysisCts = new CancellationTokenSource();
+        var started = DateTime.Now;
+        AnalysisProgressPanel.IsVisible = true;
+        AnalysisProgressBar.Value = 0;
+        AnalysisProgressText.Text = "Export startet …";
+        Announce($"Export {settings.Width}×{settings.Height} ({settings.EncoderName}) wird aus den Originalen gerendert …");
         try
         {
-            var info = await ConcertExporter.ExportMp4Async(_project, _store.DirectoryPath);
+            var progress = new Progress<ExportProgress>(p =>
+            {
+                AnalysisProgressBar.Value = p.Percent;
+                var elapsed = DateTime.Now - started;
+                var left = p.Done > 0 ? TimeSpan.FromSeconds(elapsed.TotalSeconds * (p.Total - p.Done) / p.Done) : (TimeSpan?)null;
+                AnalysisProgressText.Text = $"Export {p.Percent:0} % · {p.Text}" + (left is { } l ? $" · noch ca. {(int)l.TotalMinutes} min {l.Seconds:00} s" : "");
+            });
+            var info = await ConcertExporter.ExportMp4Async(_project, _store.DirectoryPath, settings, progress, _analysisCts.Token);
             _store.SaveAtomic(_project);
-            Announce($"Finalexport fertig: {info.Path}");
+            var took = DateTime.Now - started;
+            Announce($"Export fertig nach {(int)took.TotalMinutes} min {took.Seconds:00} s: {info.Path}");
+        }
+        catch (OperationCanceledException)
+        {
+            _store.SaveAtomic(_project);
+            Announce("Export abgebrochen. Es wurde keine Datei geschrieben.");
         }
         catch (Exception ex)
         {
-            Announce($"Finalexport fehlgeschlagen: {ex.Message}", isError: true);
+            Announce($"Export fehlgeschlagen: {ex.Message}", isError: true);
         }
         finally
         {
+            AnalysisProgressPanel.IsVisible = false;
+            _analysisCts?.Dispose();
+            _analysisCts = null;
             _busy = false;
             UpdateCutButtons();
         }
+    }
+
+    /// <summary>The user's Videos folder and the project name; the export dialog makes the name unique.</summary>
+    private static string DefaultExportPath(ProjectDocument project)
+    {
+        var videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        if (string.IsNullOrEmpty(videos)) videos = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var name = string.Concat(project.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+        return Path.Combine(videos, (name.Length == 0 ? "Film" : name) + ".mp4");
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
