@@ -204,6 +204,9 @@ public sealed record ExportSettings
                 _ => 0.10,
             };
             if (Codec == ExportCodec.Hevc) bitsPerPixel *= 0.6;
+            // Graphics card encoders need more bits for the same look (measured: a 20 min concert, NVENC 1080p
+            // "Empfohlen", 1058 MB against 763 MB estimated for x264).
+            if (Hardware is not null) bitsPerPixel *= 1.4;
             videoBps = Width * (double)Height * fps * bitsPerPixel;
         }
         return (long)((videoBps + AudioBitrateKbps * 1000.0) / 8 * Math.Max(0, seconds));
