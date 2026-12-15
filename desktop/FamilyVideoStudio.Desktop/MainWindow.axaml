@@ -140,6 +140,15 @@
                 <!-- Free German Director Prompt -->
                 <StackPanel Spacing="4">
                   <TextBlock Text="Regie-Prompt (optional, nutzt lokales Ollama):" FontSize="11.5" Foreground="#B8C4D0" />
+                  <!-- Prompt templates and the direction history (Ticket 14), built in MainWindow.Prompts.cs -->
+                  <Grid ColumnDefinitions="*,Auto,Auto">
+                    <ComboBox x:Name="PromptTemplateBox" HorizontalAlignment="Stretch" PlaceholderText="Vorlage einfügen …" FontSize="12"
+                              SelectionChanged="OnPromptTemplateSelected" />
+                    <Button x:Name="PromptTemplateMenuBtn" Grid.Column="1" Content="Vorlagen ▾" Padding="7,4" FontSize="11.5" Margin="5,0,0,0"
+                            ToolTip.Tip="Prompt als Vorlage speichern, überschreiben, umbenennen oder löschen" Click="OnPromptTemplateMenuClick" />
+                    <Button x:Name="PromptHistoryBtn" Grid.Column="2" Content="Verlauf" Padding="7,4" FontSize="11.5" Margin="5,0,0,0"
+                            ToolTip.Tip="Frühere KI-Regie-Läufe dieses Projekts" Click="OnPromptHistoryClick" />
+                  </Grid>
                   <TextBox x:Name="DirectorPromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="64" FontSize="12"
                            Watermark="z. B. Bei Gedichten/Ansagen von vorne zeigen, beim Klavier mehr von der Seite als vom Rücken …" />
                 </StackPanel>

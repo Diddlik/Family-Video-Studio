@@ -35,7 +35,7 @@ Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgeset
 - [25 · Titelkarten am Anfang und Ende, MP4-Vorschaubild](issues/25-titelkarten-cover.md)
 - [26 · Übergänge: fünf Standards, Projektregel und Ausnahmen](issues/26-uebergaenge.md)
 - [11 · KI-Szenenerkennung als Grundlage für den automatischen Schnitt](issues/11-ki-szenenerkennung.md)
+- [14 · Regie-Prompts als Vorlage speichern und Verlauf](issues/14-prompt-vorlagen-verlauf.md)
 
 ## Offen, nach Priorität
 
-- [14 · Regie-Prompts als Vorlage speichern und Verlauf](issues/14-prompt-vorlagen-verlauf.md)

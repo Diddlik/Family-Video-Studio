@@ -76,6 +76,7 @@ public partial class MainWindow : Window
         InitializeTitles();
         InitializeCameraSwitching();
         InitializeScenes();
+        FillPromptTemplates();
         InitializeTimeline();
         InitializePresets();
         RefreshProjectList();
@@ -1252,6 +1253,7 @@ public partial class MainWindow : Window
                     _project, preset, _cachedAnalysis, _cachedCatalog, userPrompt,
                     _ollama, directorModel, targetSeconds, progress, _analysisCts.Token);
                 _aiReasons = aiResult.ReasonsByStartFrame;
+                DirectorHistory.Record(_project, userPrompt, preset, targetSeconds, aiResult); // Ticket 14
                 _store.SaveAtomic(_project);
                 _history.Record(snapshot);
 

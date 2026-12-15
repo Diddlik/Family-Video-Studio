@@ -54,12 +54,17 @@ public sealed class ProjectDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FinalExportInfo? FinalExport { get; set; }
 
-    /// <summary>The last export settings chosen in the export dialog.</summary>
     /// <summary>Scene track of the current synchronisation (ticket 11), or null before the first analysis.</summary>
     [JsonPropertyName("scenes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SceneTrack? Scenes { get; set; }
 
+    /// <summary>Earlier AI direction runs of this project, newest first (ticket 14); null in older projects.</summary>
+    [JsonPropertyName("director_history")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DirectorRun>? DirectorHistory { get; set; }
+
+    /// <summary>The last export settings chosen in the export dialog.</summary>
     [JsonPropertyName("export_settings")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ExportSettings? ExportSettings { get; set; }
