@@ -104,11 +104,17 @@ public static class AiDirectorEngine
         // 3. Apply validated decisions safely to draft (respecting coverage, music protection, and Master-Ton!).
         var keptSegments = new List<(CandidateSegment Seg, CameraOption? Cam, string Reason)>();
         string? lastRec = null;
+        bool Keeps(CandidateSegment seg) =>
+            !allowCutting || seg.ProtectedMusic || (decisions.GetValueOrDefault(seg.Id)?.Keep ?? (seg.Highlight >= 0.45));
+        // Never cut into a piece of music: if the model keeps part of it, the whole piece stays (ticket 11).
+        var musicUnits = SceneTrackEngine.MusicUnits(SceneTrackEngine.ScenesFor(project, analysis, catalog), report.Fps);
+        int UnitOf(CandidateSegment seg) => musicUnits.FindIndex(u => u.Start <= seg.StartFrame && seg.StartFrame < u.End);
+        var keptUnits = candidates.Where(Keeps).Select(UnitOf).Where(u => u >= 0).ToHashSet();
 
         foreach (var seg in candidates)
         {
             decisions.TryGetValue(seg.Id, out var dec);
-            var keep = !allowCutting || seg.ProtectedMusic || (dec?.Keep ?? (seg.Highlight >= 0.45));
+            var keep = Keeps(seg) || keptUnits.Contains(UnitOf(seg));
             if (!keep) continue;
 
             // Spoken scenes (poem, announcement): only cameras that see the speaker's face; switching between them is fine.
@@ -210,9 +216,9 @@ public static class AiDirectorEngine
             : [(report.StartFrame, report.EndFrame)];
 
         // Intersect with detected scene boundaries so shots NEVER straddle e.g. poem -> piano or beach -> car!
-        var sceneBoundaries = catalog is { Scenes.Count: > 0 }
-            ? catalog.Scenes.SelectMany(s => new[] { s.StartFrame, s.EndFrame }).Distinct().OrderBy(f => f).ToList()
-            : SceneDetector.DetectScenes(project, analysis).SelectMany(s => new[] { s.StartFrame, s.EndFrame }).Distinct().OrderBy(f => f).ToList();
+        // The user's scene track first, then the catalog, then fresh detection (ticket 11).
+        var sceneBoundaries = SceneTrackEngine.ScenesFor(project, analysis, catalog)
+            .SelectMany(s => new[] { s.StartFrame, s.EndFrame }).Distinct().OrderBy(f => f).ToList();
 
         var spans = new List<(int Start, int End)>();
         foreach (var (bStart, bEnd) in baseSpans)

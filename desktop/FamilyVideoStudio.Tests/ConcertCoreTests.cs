@@ -256,6 +256,96 @@ public sealed class ConcertCoreTests : IDisposable
         Assert.Equal(rec2, midClip.Recording);
     }
 
+    /// <summary>The 120 s synthetic concert of <see cref="SceneTrackTests"/> as a valid two-camera project.</summary>
+    private static (ProjectDocument Project, MediaSignalAnalysis Analysis) SceneConcert(string name)
+    {
+        var project = SampleProject(TestSources.Placeholder($"{name}-1.mov"), TestSources.Placeholder($"{name}-2.mov"));
+        var (rec1, rec2) = (project.Recordings[0].Id, project.Recordings[1].Id);
+        const int total = 3000;
+        project.Synchronization!.EndFrame = total;
+        project.Synchronization.DurationFrames = total;
+        foreach (var list in project.Synchronization.Recordings.Values)
+        {
+            list[0].Duration = 120.0;
+            list[0].Video!.EndFrame = total;
+            list[0].Audio!.EndFrame = total;
+        }
+        project.Synchronization.MasterAudio.Segments[0].EndFrame = total;
+        project.Draft!.Sections = [new SectionSpan { StartFrame = 0, EndFrame = total, Kind = "protected" }];
+        project.Draft.Video = ConcertDraftEngine.PlanVideo(project, project.Draft.Direction);
+        project.Draft.Audio = ConcertDraftEngine.BuildMasterAudio(project.Synchronization);
+        ResealAfterSyncChange(project);
+
+        var (_, synthetic) = SceneTrackTests.Concert();
+        // Camera 1 is sharp all the time, camera 2 only sees the speaker's face in the spoken part (46–70 s).
+        var cam1 = synthetic.VideoByRecording["cam"].Select(v => v with { FaceScore = 0.05 }).ToList();
+        var cam2 = synthetic.VideoByRecording["cam"].Select(v => v.Frame is >= 46 * 25 and < 70 * 25
+            ? v with { FaceScore = 0.9 }
+            : v with { Sharpness = 0.3, Stability = 0.2, Score = 0.3, FaceScore = 0.0 }).ToList();
+        var analysis = synthetic with
+        {
+            SyncDigest = project.Draft.SyncDigest,
+            VideoByRecording = new Dictionary<string, IReadOnlyList<VideoSample>> { [rec1] = cam1, [rec2] = cam2 },
+        };
+        return (project, analysis);
+    }
+
+    [Fact]
+    public void SmartCut_FullConcert_ChangesCameraExactlyOnSceneBoundaries()
+    {
+        var (project, analysis) = SceneConcert("Szenen-voll");
+        var speech = SceneTrackEngine.Build(project, analysis).Scenes.Single(s => s.Kind == SceneSpan.Speech);
+
+        SmartCutEngine.Apply(project, EditPreset.ById("concert-dynamic"), analysis);
+
+        var side = project.Recordings[1].Id;
+        var poem = project.Draft!.Video.Where(c => c.Recording == side).ToList();
+        Assert.Equal(speech.StartFrame, poem.Min(c => c.StartFrame)); // the face camera takes over where speech starts …
+        Assert.Equal(speech.EndFrame, poem.Max(c => c.EndFrame));     // … and hands back where it ends
+    }
+
+    [Fact]
+    public void SmartCut_Condensing_NeverCutsIntoMusic_AndKeepsAdoptedMusic()
+    {
+        var (project, analysis) = SceneConcert("Szenen-kurz");
+        var track = SceneTrackEngine.Build(project, analysis);
+        var units = SceneTrackEngine.MusicUnits(track.Scenes, 25);
+        Assert.Equal(2, units.Count); // 0–40 s and 76–120 s (the picture change at 100 s lies inside the second piece)
+
+        SmartCutEngine.Apply(project, EditPreset.ById("vacation-highlights"), analysis, targetDurationSeconds: 50);
+        foreach (var cut in project.Draft!.Cuts)
+            foreach (var (a, b) in units)
+            {
+                Assert.False(a < cut.StartFrame && cut.StartFrame < b, $"Kürzung beginnt in Musik {a}–{b}");
+                Assert.False(a < cut.EndFrame && cut.EndFrame < b, $"Kürzung endet in Musik {a}–{b}");
+            }
+
+        // Adopted as sections, the music is protected: it stays even with a short target.
+        var (project2, analysis2) = SceneConcert("Szenen-geschuetzt");
+        project2.Scenes = SceneTrackEngine.Build(project2, analysis2);
+        var music = ConcertDraftEngine.AdoptSceneSections(project2, project2.Scenes.Scenes);
+        Assert.InRange(music, 83 * 25, 85 * 25); // 40 s + 44 s
+        Assert.Contains(project2.Draft!.Sections, s => s.Kind == "announcement");
+        SmartCutEngine.Apply(project2, EditPreset.ById("vacation-highlights"), analysis2, targetDurationSeconds: 20);
+        foreach (var (a, b) in SceneTrackEngine.MusicUnits(project2.Scenes.Scenes, 25))
+            Assert.DoesNotContain(project2.Draft.Cuts, c => c.StartFrame < b && a < c.EndFrame);
+        Assert.NotEmpty(project2.Draft.Cuts); // speech, applause or pause went
+    }
+
+    [Fact]
+    public void AdoptSceneSections_KeepsTheUsersOwnMarks()
+    {
+        var (project, analysis) = SceneConcert("Szenen-eigene");
+        ConcertDraftEngine.LabelSection(project, 0, 250, "announcement"); // the user says: the first 10 s are an announcement
+        var track = SceneTrackEngine.Build(project, analysis);
+
+        ConcertDraftEngine.AdoptSceneSections(project, track.Scenes);
+
+        Assert.Equal("announcement", project.Draft!.Sections[0].Kind);
+        Assert.Equal(250, project.Draft.Sections[0].EndFrame);
+        Assert.Equal("music", project.Draft.Sections[1].Kind);
+    }
+
     [Fact]
     public void SmartCutEngine_VacationHighlights_CondensesChronologicallyAndProtectsMusic()
     {

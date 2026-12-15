@@ -75,6 +75,7 @@ public partial class MainWindow : Window
 
         InitializeTitles();
         InitializeCameraSwitching();
+        InitializeScenes();
         InitializeTimeline();
         InitializePresets();
         RefreshProjectList();
@@ -270,7 +271,7 @@ public partial class MainWindow : Window
             _liveBrightness.Clear();
             _cachedAnalysis = null;
             _cachedCatalog = AiSceneCatalogBuilder.TryLoadCached(_store.DirectoryPath, _project);
-            UpdateTimelineScenes();
+            LoadScenesForOpenProject();
             _aiReasons = new Dictionary<int, string>();
             UpdateAiCatalogStatus();
             if (_project.Draft is { } draft)
@@ -1213,6 +1214,7 @@ public partial class MainWindow : Window
                 _cachedAnalysis = await MediaSignalAnalyzer.AnalyzeAsync(_project, progress, _analysisCts.Token);
                 MediaSignalAnalyzer.SaveCached(_store.DirectoryPath, _project.Id, _cachedAnalysis);
             }
+            EnsureSceneTrack(); // the scene track appears after the first analysis (Ticket 11)
 
             if (wantsAi && selectedModel is not null)
             {

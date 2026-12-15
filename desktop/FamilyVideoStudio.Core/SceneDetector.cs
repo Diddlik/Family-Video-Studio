@@ -69,6 +69,8 @@ public static class SceneDetector
                     analysis, analysis.AudioBins[lo].StartFrame, analysis.AudioBins[hi].EndFrame);
             }
 
+            // Unsmoothed state of every bin, to place a detected change precisely.
+            var rawStates = analysis.AudioBins.Select(b => AiSceneCatalogBuilder.ClassifyAudioType(analysis, b.StartFrame, b.EndFrame)).ToArray();
             var currentState = binStates[0];
             var runState = currentState;
             var runStartIdx = 0;
@@ -83,8 +85,9 @@ public static class SceneDetector
                 }
                 if (runState != currentState && (i - runStartIdx + 1) >= minPersistBins)
                 {
+                    var split = RefineSplit(rawStates, runStartIdx, windowBins, currentState, runState);
                     currentState = runState;
-                    var transitionFrame = analysis.AudioBins[runStartIdx].StartFrame;
+                    var transitionFrame = analysis.AudioBins[split].StartFrame;
                     AddBoundary(transitionFrame, $"Audio-Wechsel ({currentState})", minFrames);
                 }
             }
@@ -178,6 +181,27 @@ public static class SceneDetector
         }
 
         return scenes;
+    }
+
+    /// <summary>
+    /// The smoothing shifts a change by up to a second. Around it, the boundary goes where the unsmoothed bins before it
+    /// best match the old state and those after it the new one.
+    /// </summary>
+    private static int RefineSplit(string[] raw, int around, int radius, string before, string after)
+    {
+        var lo = Math.Max(1, around - radius);
+        var hi = Math.Min(raw.Length - 1, around + radius);
+        var best = around;
+        var bestScore = int.MinValue;
+        for (var k = lo; k <= hi; k++)
+        {
+            var score = 0;
+            for (var i = lo - 1; i <= hi; i++)
+                score += i < k ? (raw[i] == before ? 1 : raw[i] == after ? -1 : 0) : (raw[i] == after ? 1 : raw[i] == before ? -1 : 0);
+            if (score > bestScore || (score == bestScore && Math.Abs(k - around) < Math.Abs(best - around)))
+                (best, bestScore) = (k, score);
+        }
+        return best;
     }
 
     public static int PickBestFrame(MediaSignalAnalysis analysis, string recordingId, int startFrame, int endFrame)

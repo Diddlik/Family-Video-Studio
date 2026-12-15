@@ -306,6 +306,31 @@ public static class ConcertDraftEngine
         FinalizeDraft(project, draft, report);
     }
 
+    /// <summary>
+    /// Takes the scene track over as section marking (ticket 11): music becomes protected music, speech an announcement,
+    /// applause applause, quiet a pause. Only unmarked ("protected") time changes, so the user's own marks stay.
+    /// Returns how much time is now marked as music.
+    /// </summary>
+    public static int AdoptSceneSections(ProjectDocument project, IEnumerable<SceneSpan> scenes)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        var sections = draft.Sections.Select(s => s.Clone()).ToList();
+        foreach (var scene in scenes)
+        {
+            var kind = SceneSpan.SectionKind(scene.Kind);
+            var open = sections
+                .Where(s => s.Kind == "protected" && s.StartFrame < scene.EndFrame && scene.StartFrame < s.EndFrame)
+                .Select(s => (Math.Max(s.StartFrame, scene.StartFrame), Math.Min(s.EndFrame, scene.EndFrame)))
+                .ToList();
+            foreach (var (a, b) in open)
+                sections = Relabel(sections, Math.Max(a, report.StartFrame), Math.Min(b, report.EndFrame), kind);
+        }
+        draft.Sections = sections;
+        FinalizeDraft(project, draft, report);
+        return draft.Sections.Where(s => s.Kind == "music").Sum(s => s.EndFrame - s.StartFrame);
+    }
+
     public static void SetBrightness(ProjectDocument project, Dictionary<string, int> values)
     {
         var report = RequireTimeline(project);

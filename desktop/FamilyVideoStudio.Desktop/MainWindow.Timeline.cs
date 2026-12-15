@@ -128,11 +128,15 @@ public partial class MainWindow
         });
     }
 
-    /// <summary>Scene boundaries of the cached AI scene catalogue (Ticket 11) become snap targets on the timeline.</summary>
+    /// <summary>The scene track (Ticket 11) is shown under the titles; its boundaries become snap targets on the timeline.</summary>
     private void UpdateTimelineScenes()
     {
-        var scenes = _cachedCatalog?.Scenes ?? [];
-        Timeline.SetSceneBoundaries(scenes.OrderBy(s => s.StartFrame).Skip(1).Select(s => s.StartFrame));
+        var track = _project is null ? null : SceneTrackEngine.Current(_project);
+        Timeline.SetScenes(track?.Scenes);
+        var starts = track is not null
+            ? track.Scenes.Select(s => s.StartFrame)
+            : (_cachedCatalog?.Scenes ?? []).Select(s => s.StartFrame);
+        Timeline.SetSceneBoundaries(starts.Order().Skip(1));
     }
 
     /// <summary>

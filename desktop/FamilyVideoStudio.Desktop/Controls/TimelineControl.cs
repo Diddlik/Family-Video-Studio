@@ -25,6 +25,7 @@ public sealed class TimelineControl : Control
     private const double RowGap = 4;
     private const double SectionBarHeight = 16;
     private const double TitleRowHeight = 26;
+    private const double SceneRowHeight = 22;
     private const double TitleEdgeHit = 6;
     private const double HandleWidth = 10;
     private const double HandleHitSlack = 3;
@@ -70,6 +71,12 @@ public sealed class TimelineControl : Control
     private static readonly IPen TransitionPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(200, 20, 24, 32)), 1);
     private List<PlannedTransition> _transitions = [];
     private static readonly ImmutableSolidColorBrush TitleRowBrush = Solid("#14111C");
+    private static readonly ImmutableSolidColorBrush SceneRowBrush = Solid("#10151C");
+    private static readonly IPen SceneEdgePen = new ImmutablePen(Solid("#E6EDF3"), 2);
+    private IReadOnlyList<SceneSpan> _scenes = [];
+    private double _sceneTop;
+    private int _sceneDragIndex = -1;
+    private int _scenePreviewFrame;
     private static readonly ImmutableSolidColorBrush TitleClipBrush = Solid("#6D3FA8");
     private static readonly ImmutableSolidColorBrush TitleHiddenBrush = new ImmutableSolidColorBrush(Color.FromArgb(90, 0x6D, 0x3F, 0xA8));
     private static readonly IPen TitleSelectedPen = new ImmutablePen(Solid("#F5E1FF"), 2);
@@ -154,7 +161,7 @@ public sealed class TimelineControl : Control
 
     private readonly Dictionary<TextKey, FormattedText> _textCache = new();
 
-    private enum DragMode { None, Scrub, TrimStart, TrimEnd, Select, RollClipBoundary, TitleMove, TitleStart, TitleEnd }
+    private enum DragMode { None, Scrub, TrimStart, TrimEnd, Select, RollClipBoundary, TitleMove, TitleStart, TitleEnd, SceneEdge }
     private DragMode _dragMode = DragMode.None;
     private int _dragAnchorFrame;
     private int _dragPreviewFrame;
@@ -165,7 +172,7 @@ public sealed class TimelineControl : Control
     private int _rollingLeftIndex = -1;
     private (int MinFrame, int MaxFrame) _rollingLimits;
 
-    private enum HoverPart { None, TrimStart, TrimEnd, Seam, Cut, RestoreButton, Section, Header, Title, TitleStart, TitleEnd }
+    private enum HoverPart { None, TrimStart, TrimEnd, Seam, Cut, RestoreButton, Section, Header, Title, TitleStart, TitleEnd, Scene, SceneEdge }
 
     private double _titleTop;
     private string? _titleDragId;
@@ -436,7 +443,8 @@ public sealed class TimelineControl : Control
             + recCount * (VideoRowHeight + RowGap)
             + RowGap + AudioRowHeight
             + RowGap + SectionBarHeight
-            + RowGap + TitleRowHeight + 6;
+            + RowGap + TitleRowHeight
+            + RowGap + SceneRowHeight + 6;
     }
 
     private (int Start, int End) EffectiveClipSpan(DraftDocument draft, int clipIndex)
@@ -643,6 +651,7 @@ public sealed class TimelineControl : Control
 
         // 6b. Title track (Ticket 23): titles sit on concert time, like everything above.
         DrawTitleRow(ctx, draft, _sectionTop + SectionBarHeight + RowGap, totalW);
+        DrawSceneRow(ctx, _titleTop + TitleRowHeight + RowGap, totalW);
 
         // 7. Hovered or dragged clip seam
         var activeSeamIdx = _dragMode == DragMode.RollClipBoundary ? _rollingLeftIndex : (_hoverPart == HoverPart.Seam ? _hoverIndex : -1);
@@ -728,6 +737,77 @@ public sealed class TimelineControl : Control
                     ctx.DrawText(Text(label, 10.5, WhiteBrush, FontWeight.SemiBold), new Point(rect.X + 5, rect.Y + 4));
             }
         }
+    }
+
+    // ---- Scene track (ticket 11) ----
+
+    /// <summary>Right click on the scene track: frame under the pointer.</summary>
+    public event Action<int>? SceneContextRequested;
+    /// <summary>A scene boundary was dragged: index of the scene that starts there, new frame.</summary>
+    public event Action<int, int>? SceneBoundaryMoved;
+
+    public void SetScenes(IReadOnlyList<SceneSpan>? scenes)
+    {
+        _scenes = scenes ?? [];
+        InvalidateTracks();
+    }
+
+    private static IBrush SceneBrush(string kind) => kind switch
+    {
+        SceneSpan.Music => Solid("#2F5E9E"),
+        SceneSpan.Speech => Solid("#2E7D4F"),
+        SceneSpan.Applause => Solid("#9A6A12"),
+        _ => Solid("#4A5361"),
+    };
+
+    private void DrawSceneRow(DrawingContext ctx, double y, double totalW)
+    {
+        _sceneTop = y;
+        DrawTrackHeader(ctx, y, SceneRowHeight, "S", _scenes.Count == 0 ? "Szenen (nach der Analyse)" : "Szenen · Rechtsklick", AccentProgramBrush);
+        ctx.FillRectangle(SceneRowBrush, new Rect(HeaderWidth, y, totalW - HeaderWidth, SceneRowHeight));
+        for (var i = 0; i < _scenes.Count; i++)
+        {
+            var (start, end) = SceneSpanOf(i);
+            if (SpanRect(start, end, y + 2, SceneRowHeight - 4, 1) is not { } rect) continue;
+            ctx.FillRectangle(SceneBrush(_scenes[i].Kind), rect);
+            if (rect.Width > 30)
+                using (ctx.PushClip(rect.Deflate(2)))
+                    ctx.DrawText(Text(SceneSpan.KindLabel(_scenes[i].Kind), 10, WhiteBrush, FontWeight.SemiBold), new Point(rect.X + 4, rect.Y + 2));
+            if (i > 0 && (_hoverPart == HoverPart.SceneEdge && _hoverIndex == i || _sceneDragIndex == i))
+                ctx.DrawLine(SceneEdgePen, new Point(rect.X, y), new Point(rect.X, y + SceneRowHeight));
+        }
+    }
+
+    private (int Start, int End) SceneSpanOf(int i)
+    {
+        var (start, end) = (_scenes[i].StartFrame, _scenes[i].EndFrame);
+        if (_sceneDragIndex == i) start = _scenePreviewFrame;
+        if (_sceneDragIndex == i + 1) end = _scenePreviewFrame;
+        return (start, end);
+    }
+
+    private bool InSceneRow(Point pos) => pos.X >= HeaderWidth && pos.Y >= _sceneTop && pos.Y <= _sceneTop + SceneRowHeight;
+
+    /// <summary>The scene under the pointer, or the boundary at the start of a scene (within a few pixels).</summary>
+    private (HoverPart Part, int Index) SceneAt(Point pos)
+    {
+        if (!InSceneRow(pos) || _scenes.Count == 0) return (HoverPart.None, -1);
+        for (var i = 1; i < _scenes.Count; i++)
+            if (Math.Abs(pos.X - X(_scenes[i].StartFrame)) <= TitleEdgeHit) return (HoverPart.SceneEdge, i);
+        var frame = FrameAt(pos.X);
+        for (var i = 0; i < _scenes.Count; i++)
+            if (_scenes[i].StartFrame <= frame && frame < _scenes[i].EndFrame) return (HoverPart.Scene, i);
+        return (HoverPart.None, -1);
+    }
+
+    private string DescribeScene(int index, int fps)
+    {
+        var s = _scenes[index];
+        var camera = s.Camera is not null ? RecordingName(s.Camera) : null;
+        return $"Szene {SceneSpan.KindLabel(s.Kind)}: {TimeFormat.Timecode(s.StartFrame, fps)} – {TimeFormat.Timecode(s.EndFrame, fps)}"
+            + $" ({TimeFormat.Seconds(s.EndFrame - s.StartFrame, fps)} s). Grenze: {(string.IsNullOrEmpty(s.Reason) ? "Start" : s.Reason)}."
+            + (camera is not null ? $" Vorgeschlagene Kamera: {camera}." : "")
+            + " Ränder ziehen verschiebt die Grenze, Rechtsklick: umbenennen, Grenze entfernen, als Abschnitte übernehmen.";
     }
 
     private bool InTitleRow(Point pos) => pos.X >= HeaderWidth && pos.Y >= _titleTop && pos.Y <= _titleTop + TitleRowHeight;
@@ -995,6 +1075,8 @@ public sealed class TimelineControl : Control
             return (HoverPart.RestoreButton, _hoverIndex);
         if (TitleAt(pos, draft) is { Title: { } title, Part: var titlePart })
             return (titlePart, draft.Titles!.IndexOf(title));
+        if (SceneAt(pos) is { Part: not HoverPart.None } scene)
+            return scene;
         if (OnStartHandle(pos, ConcertDraftEngine.LeadingCutEnd(draft, sync))) return (HoverPart.TrimStart, -1);
         if (OnEndHandle(pos, ConcertDraftEngine.TrailingCutStart(draft, sync))) return (HoverPart.TrimEnd, -1);
         if (FindCutBoundaryAt(pos, draft) is var seam and >= 0) return (HoverPart.Seam, seam);
@@ -1030,6 +1112,8 @@ public sealed class TimelineControl : Control
             case HoverPart.Title or HoverPart.TitleStart or HoverPart.TitleEnd when draft.Titles is { } ts && index >= 0 && index < ts.Count:
                 return $"Titel „{ts[index].Text.Split('\n')[0]}“: {TimeFormat.Timecode(ts[index].StartFrame, fps)} – {TimeFormat.Timecode(ts[index].EndFrame, fps)}. "
                     + "Ziehen verschiebt, die Ränder ändern die Dauer, Entf löscht.";
+            case HoverPart.Scene or HoverPart.SceneEdge when index >= 0 && index < _scenes.Count:
+                return DescribeScene(index, fps);
             case HoverPart.Section when index >= 0 && index < draft.Sections.Count:
                 var sec = draft.Sections[index];
                 return $"Abschnitt {SectionStyle(sec.Kind).Label}: {TimeFormat.Timecode(sec.StartFrame, fps)} – {TimeFormat.Timecode(sec.EndFrame, fps)} "
@@ -1102,8 +1186,33 @@ public sealed class TimelineControl : Control
 
         if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
         {
-            if (pos.Y > RulerHeight)
+            if (InSceneRow(pos))
+                SceneContextRequested?.Invoke(Math.Clamp(FrameAt(pos.X), sync.StartFrame, sync.EndFrame - 1));
+            else if (pos.Y > RulerHeight)
                 ClipContextRequested?.Invoke(Math.Clamp(FrameAt(pos.X), sync.StartFrame, sync.EndFrame - 1));
+            e.Handled = true;
+            return;
+        }
+
+        if (InSceneRow(pos))
+        {
+            var (scenePart, sceneIndex) = SceneAt(pos);
+            if (scenePart == HoverPart.SceneEdge)
+            {
+                _sceneDragIndex = sceneIndex;
+                _scenePreviewFrame = _scenes[sceneIndex].StartFrame;
+                _dragMode = DragMode.SceneEdge;
+                BeginSnapping(draft, excludeFrame: _scenePreviewFrame);
+                UpdateToolTip(null);
+                e.Pointer.Capture(this);
+            }
+            else
+            {
+                // A click on a scene moves the playhead there, like the ruler.
+                var frame = Math.Clamp(FrameAt(pos.X), sync.StartFrame, sync.EndFrame - 1);
+                PlayheadFrame = frame;
+                SeekRequested?.Invoke(frame);
+            }
             e.Handled = true;
             return;
         }
@@ -1219,7 +1328,7 @@ public sealed class TimelineControl : Control
             var (part, index) = HitTest(pos, sync, draft);
             Cursor = part switch
             {
-                HoverPart.TrimStart or HoverPart.TrimEnd or HoverPart.Seam or HoverPart.TitleStart or HoverPart.TitleEnd => new Cursor(StandardCursorType.SizeWestEast),
+                HoverPart.TrimStart or HoverPart.TrimEnd or HoverPart.Seam or HoverPart.TitleStart or HoverPart.TitleEnd or HoverPart.SceneEdge => new Cursor(StandardCursorType.SizeWestEast),
                 HoverPart.Title => new Cursor(StandardCursorType.SizeAll),
                 HoverPart.RestoreButton => new Cursor(StandardCursorType.Hand),
                 _ => Cursor.Default,
@@ -1272,6 +1381,18 @@ public sealed class TimelineControl : Control
                 _playheadLayer.InvalidateVisual();
             }
             InvalidateTracks();
+        }
+        else if (_dragMode == DragMode.SceneEdge && _sceneDragIndex > 0 && _sceneDragIndex < _scenes.Count)
+        {
+            // Both neighbours keep at least one second, as the engine requires.
+            var lo = _scenes[_sceneDragIndex - 1].StartFrame + sync.Fps;
+            var hi = _scenes[_sceneDragIndex].EndFrame - sync.Fps;
+            var frame = Math.Clamp(SnapFrame(raw, e.KeyModifiers), lo, Math.Max(lo, hi));
+            if (frame != _scenePreviewFrame)
+            {
+                _scenePreviewFrame = frame;
+                InvalidateTracks();
+            }
         }
         else if (_dragMode is DragMode.TitleMove or DragMode.TitleStart or DragMode.TitleEnd)
         {
@@ -1333,6 +1454,15 @@ public sealed class TimelineControl : Control
         if (sync is null || draft is null) return;
 
         var pos = e.GetPosition(this);
+        if (mode == DragMode.SceneEdge)
+        {
+            var index = _sceneDragIndex;
+            _sceneDragIndex = -1;
+            if (index > 0 && index < _scenes.Count && _scenes[index].StartFrame != _scenePreviewFrame)
+                SceneBoundaryMoved?.Invoke(index, _scenePreviewFrame);
+            InvalidateTracks();
+            return;
+        }
         if (mode is DragMode.TitleMove or DragMode.TitleStart or DragMode.TitleEnd)
         {
             var id = _titleDragId;

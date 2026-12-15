@@ -1,6 +1,6 @@
 # 11 · KI-Szenenerkennung als Grundlage für den automatischen Schnitt
 
-Status: in-progress
+Status: done
 Blocked by: Keine
 Priorität: hoch
 
@@ -37,9 +37,20 @@ Gegenprobe echtes Konzert (2026-12-15): Gesichtswert während der Gedichte Fuji 
 
 ## Abnahme
 
-- [ ] Nach der Analyse schlägt die App eine Abschnittsmarkierung vor (Musik, Ansage, Applaus, Pause). Der Benutzer übernimmt sie per Klick. Übernommene Musik ist danach wie jede manuelle Markierung geschützt.
-- [ ] Szenen und Abschnittsvorschläge erscheinen als eigene Spur auf der Zeitleiste, mit Grund der Grenze und vorgeschlagener Kamera als Tooltip. Der Benutzer kann eine Grenze verschieben, eine Szene umetikettieren und einen Vorschlag verwerfen.
-- [ ] Automatische Kameraschnitte und Kürzungen liegen auf Szenen- oder Tongrenzen. Ausnahme: lange Szenen, die das Tempo des Presets zusätzlich unterteilt. Kürzungen schneiden nie in erkannte oder markierte Musik.
-- [ ] Die Signalanalyse wird pro Synchronisationsstand gecacht (wie der Katalog) und nach einem Neustart wiederverwendet.
-- [ ] Ohne Ollama läuft die Szenenerkennung allein aus Ton und Bild. Die KI ergänzt nur Kamerawahl und Bewertung.
-- [ ] Tests mit einem synthetischen Konzert (Ton für Musik, Applaus und Sprache, bekannte Bildwechsel) prüfen die erkannten Grenzen innerhalb einer Toleranz von ±0,5 s, den automatischen Musikschutz bei einem Kürzungs-Preset und die Wiederverwendung des Caches.
+- [x] Nach der Analyse schlägt die App eine Abschnittsmarkierung vor (Musik, Ansage, Applaus, Pause). Der Benutzer übernimmt sie per Klick. Übernommene Musik ist danach wie jede manuelle Markierung geschützt.
+- [x] Szenen und Abschnittsvorschläge erscheinen als eigene Spur auf der Zeitleiste, mit Grund der Grenze und vorgeschlagener Kamera als Tooltip. Der Benutzer kann eine Grenze verschieben, eine Szene umetikettieren und einen Vorschlag verwerfen.
+- [x] Automatische Kameraschnitte und Kürzungen liegen auf Szenen- oder Tongrenzen. Ausnahme: lange Szenen, die das Tempo des Presets zusätzlich unterteilt. Kürzungen schneiden nie in erkannte oder markierte Musik.
+- [x] Die Signalanalyse wird pro Synchronisationsstand gecacht (wie der Katalog) und nach einem Neustart wiederverwendet. (Ticket 20, `SignalAnalysisCacheTests`)
+- [x] Ohne Ollama läuft die Szenenerkennung allein aus Ton und Bild. Die KI ergänzt nur Kamerawahl und Bewertung.
+- [x] Tests mit einem synthetischen Konzert (Ton für Musik, Applaus und Sprache, bekannte Bildwechsel) prüfen die erkannten Grenzen innerhalb einer Toleranz von ±0,5 s, den automatischen Musikschutz bei einem Kürzungs-Preset und die Wiederverwendung des Caches.
+
+## Ergebnis (2026-12-15)
+
+- Szenenspur `project.scenes` (`Scenes.cs`): gehört zu einem Synchronisationsstand, wird nach der ersten Signalanalyse oder beim Öffnen aus der gespeicherten Analyse gebaut. Ältere Projekte ohne Spur laden unverändert.
+- Zeitleiste: neue Zeile „S · Szenen“ unter den Titeln, Farben je Art, Tooltip mit Zeit, Art, Grund der Grenze (Tonwechsel, Bildwechsel, Clip-Grenze, von Hand) und vorgeschlagener Kamera. Grenzen lassen sich ziehen (mit Einrasten). Rechtsklick: Art ändern, neue Grenze, Grenze verwerfen, „Szenen als Abschnitte übernehmen“, „Szenen (neu) erkennen“.
+- Übernehmen ändert nur unmarkierte (geschützte) Teile. Eigene Markierungen des Benutzers bleiben und gehen vor.
+- Tonwechsel werden an den ungeglätteten Tonwerten verfeinert (`SceneDetector.RefineSplit`); vorher lagen Grenzen bis 0,8 s daneben.
+- Smart-Schnitt: Einstellungen beginnen und enden auf Szenengrenzen und folgen dem Gesicht. Beim Kürzen ist ein Musikstück (`MusicUnits`: zusammenhängende Musik, umgeben von Applaus, Sprache oder Pause, höchstens 6 min und höchstens der halbe Film, innerhalb einer Datei) unteilbar: ganz oder gar nicht. Dauernde „Musik“ (Wind, Verkehr im Urlaubsvideo) bildet keine Einheit und wird weiter auf Szenengrenzen gekürzt.
+- KI-Regie: nutzt dieselbe Szenenspur; behält das Modell einen Teil eines Musikstücks, bleibt das ganze Stück.
+- Gegenprobe echtes Konzert (im Speicher): 64 Szenen in 0,5 s, 18 Musikstücke, 10:26 min Musik als Abschnitte übernehmbar. Smart-Schnitt mit 10 min Ziel: 19 Kürzungen, keine in Musik. Eine Kürzung am Ende liegt in einem Musikstück, weil der Benutzer dort selbst „Pause“ markiert hat.
+- Nicht geprüft: Bedienung der Szenenspur in der laufenden App von Hand. Rückgängig gilt für „Abschnitte übernehmen“, nicht für Änderungen an der Szenenspur selbst.

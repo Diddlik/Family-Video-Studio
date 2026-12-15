@@ -30,6 +30,13 @@ public static class SmartCutEngine
 
         var tracks = CollectSafeVideoTracks(report);
         int avoidedLowQuality = 0;
+        // Shots and removed parts begin and end on scene boundaries (sound or picture changes, file boundaries).
+        var scenes = SceneTrackEngine.ScenesFor(project, analysis);
+        var sceneStarts = scenes.Select(sc => sc.StartFrame).Where(f => f > report.StartFrame && f < report.EndFrame).Distinct().Order().ToList();
+        // A moving camera or a turning person: end the shot where the face moves to another camera.
+        var recordingIds = project.Recordings.Select(r => r.Id).ToList();
+        int FollowFace(int start, int end) =>
+            FaceWeighting.FirstFaceSwitch(analysis, recordingIds, start, end, minFrames: 2 * report.Fps, stepFrames: report.Fps) ?? end;
 
         if (preset.Strategy == CutStrategy.KeepFullTimeline)
         {
@@ -37,12 +44,12 @@ public static class SmartCutEngine
             var plannedVideo = new List<MediaSpan>();
             string? lastRecording = null;
 
-            foreach (var (spanStart, spanEnd) in kept)
+            foreach (var (spanStart, spanEnd) in SplitAt(kept, sceneStarts))
             {
                 var pos = spanStart;
                 while (pos < spanEnd)
                 {
-                    var cutEnd = ChooseMusicalCutPoint(pos, spanEnd, preset, analysis);
+                    var cutEnd = FollowFace(pos, ChooseMusicalCutPoint(pos, spanEnd, preset, analysis));
                     var (chosen, avoided) = ChooseBestCamera(pos, cutEnd, tracks, analysis, preset, lastRecording);
                     avoidedLowQuality += avoided;
 
@@ -91,56 +98,63 @@ public static class SmartCutEngine
 
             // Build candidate segments across the full timeline.
             var candidates = new List<HighlightCandidate>();
-            var pos = report.StartFrame;
             string? prevRec = null;
-            while (pos < report.EndFrame)
+            // A piece of music is kept or removed only as a whole: never cut into music (ticket 11).
+            var musicUnits = SceneTrackEngine.MusicUnits(scenes, report.Fps);
+            foreach (var (sceneStart, sceneEnd) in SplitAt([(report.StartFrame, report.EndFrame)], sceneStarts))
             {
-                var segEnd = ChooseMusicalCutPoint(pos, report.EndFrame, preset, analysis);
-                var (chosen, avoided) = ChooseBestCamera(pos, segEnd, tracks, analysis, preset, prevRec);
-                avoidedLowQuality += avoided;
+                var pos = sceneStart;
+                while (pos < sceneEnd)
+                {
+                    var segEnd = FollowFace(pos, ChooseMusicalCutPoint(pos, sceneEnd, preset, analysis));
+                    var (chosen, avoided) = ChooseBestCamera(pos, segEnd, tracks, analysis, preset, prevRec);
+                    avoidedLowQuality += avoided;
 
-                var actualEnd = chosen.HasValue ? Math.Min(segEnd, chosen.Value.End) : segEnd;
-                var visualScore = chosen.HasValue
-                    ? AverageVideoScore(analysis, chosen.Value.Recording, pos, actualEnd, preset)
-                    : 0.0;
-                var (avgEnergy, avgOnset, avgSpeech) = AverageAudioMetrics(analysis, pos, actualEnd);
-                var isProtectedMusic = draft.Sections.Any(s =>
-                    s.Kind == "music" && s.StartFrame < actualEnd && pos < s.EndFrame);
+                    var actualEnd = chosen.HasValue ? Math.Min(segEnd, chosen.Value.End) : segEnd;
+                    var visualScore = chosen.HasValue
+                        ? AverageVideoScore(analysis, chosen.Value.Recording, pos, actualEnd, preset)
+                        : 0.0;
+                    var (avgEnergy, avgOnset, avgSpeech) = AverageAudioMetrics(analysis, pos, actualEnd);
+                    var isProtectedMusic = draft.Sections.Any(s =>
+                        s.Kind == "music" && s.StartFrame < actualEnd && pos < s.EndFrame);
 
-                var score = isProtectedMusic
-                    ? 10.0 // Protected music is always retained.
-                    : (0.55 * visualScore
-                       + preset.AudioDynamicWeight * (0.65 * avgEnergy + 0.35 * avgOnset)
-                       + preset.SpeechWeight * avgSpeech);
+                    var score = isProtectedMusic
+                        ? 10.0 // Protected music is always retained.
+                        : (0.55 * visualScore
+                           + preset.AudioDynamicWeight * (0.65 * avgEnergy + 0.35 * avgOnset)
+                           + preset.SpeechWeight * avgSpeech);
 
-                candidates.Add(new HighlightCandidate(
-                    pos, actualEnd, chosen, score, isProtectedMusic));
-                prevRec = chosen?.Recording;
-                pos = actualEnd;
+                    var unit = musicUnits.FindIndex(u => u.Start <= pos && pos < u.End);
+                    candidates.Add(new HighlightCandidate(
+                        pos, actualEnd, chosen, score, isProtectedMusic, unit >= 0 ? $"music-{unit}" : $"piece-{candidates.Count}"));
+                    prevRec = chosen?.Recording;
+                    pos = actualEnd;
+                }
             }
+            var groups = candidates.GroupBy(c => c.Group).Select(g => new HighlightGroup(g.ToList())).ToList();
 
             // Temporally stratified selection: size chapters to target segment budget so highlights span 0%..100%!
-            var selected = new HashSet<HighlightCandidate>();
+            var selected = new HashSet<HighlightGroup>();
             var accumulated = 0;
 
             // 1. Always keep protected music first.
-            foreach (var c in candidates.Where(c => c.MustKeep))
+            foreach (var c in groups.Where(c => c.MustKeep))
             {
                 if (selected.Add(c))
-                    accumulated += c.EndFrame - c.StartFrame;
+                    accumulated += c.Frames;
             }
 
             // 2. Partition remaining timeline into evenly distributed chapters matching remaining budget.
             var remainingBudget = Math.Max(0, targetFrames - accumulated);
-            var avgSegFrames = candidates.Count > 0 ? candidates.Average(c => c.EndFrame - c.StartFrame) : report.Fps * 5.0;
+            var avgSegFrames = groups.Count > 0 ? groups.Average(c => c.Frames) : report.Fps * 5.0;
             var desiredBuckets = Math.Clamp((int)Math.Ceiling(remainingBudget / Math.Max(1.0, avgSegFrames)), 1, 20);
-            var bucketCount = Math.Min(desiredBuckets, Math.Max(1, candidates.Count));
+            var bucketCount = Math.Min(desiredBuckets, Math.Max(1, groups.Count));
             var bucketWidth = Math.Max(1.0, totalFrames / (double)bucketCount);
             var buckets = Enumerable.Range(0, bucketCount)
-                .Select(_ => new List<HighlightCandidate>())
+                .Select(_ => new List<HighlightGroup>())
                 .ToArray();
 
-            foreach (var c in candidates)
+            foreach (var c in groups)
             {
                 if (selected.Contains(c)) continue;
                 var mid = (c.StartFrame + c.EndFrame) / 2.0;
@@ -162,17 +176,17 @@ public static class SmartCutEngine
                     var candidate = buckets[b][round];
                     if (selected.Contains(candidate)) continue;
                     selected.Add(candidate);
-                    accumulated += candidate.EndFrame - candidate.StartFrame;
+                    accumulated += candidate.Frames;
                     addedAny = true;
                 }
                 round++;
             } while (accumulated < targetFrames && addedAny);
 
             // Guarantee at least 1 segment.
-            if (selected.Count == 0 && candidates.Count > 0)
-                selected.Add(candidates.OrderByDescending(c => c.Score).First());
+            if (selected.Count == 0 && groups.Count > 0)
+                selected.Add(groups.OrderByDescending(c => c.Score).First());
 
-            var orderedSelected = selected.OrderBy(c => c.StartFrame).ToList();
+            var orderedSelected = selected.SelectMany(g => g.Pieces).OrderBy(c => c.StartFrame).ToList();
 
             // Everything NOT selected becomes a cut (relabeling only 'protected' sub-intervals to 'break').
             var cuts = new List<FrameSpan>();
@@ -418,5 +432,35 @@ public static class SmartCutEngine
         int EndFrame,
         SafeVideoTrack? Choice,
         double Score,
-        bool MustKeep);
+        bool MustKeep,
+        string Group);
+
+    /// <summary>What is kept or removed together: one candidate, or all candidates of one piece of music.</summary>
+    private sealed class HighlightGroup(List<HighlightCandidate> pieces)
+    {
+        public List<HighlightCandidate> Pieces { get; } = pieces;
+        public int StartFrame => Pieces[0].StartFrame;
+        public int EndFrame => Pieces[^1].EndFrame;
+        public int Frames => Pieces.Sum(p => p.EndFrame - p.StartFrame);
+        public bool MustKeep => Pieces.Any(p => p.MustKeep);
+        public double Score => Pieces.Sum(p => p.Score * (p.EndFrame - p.StartFrame)) / Math.Max(1, Frames);
+    }
+
+    /// <summary>Splits spans at the given frames.</summary>
+    internal static List<(int Start, int End)> SplitAt(IEnumerable<(int Start, int End)> spans, IReadOnlyList<int> frames)
+    {
+        var result = new List<(int, int)>();
+        foreach (var (start, end) in spans)
+        {
+            var cur = start;
+            foreach (var f in frames)
+            {
+                if (f <= cur || f >= end) continue;
+                result.Add((cur, f));
+                cur = f;
+            }
+            if (cur < end) result.Add((cur, end));
+        }
+        return result;
+    }
 }

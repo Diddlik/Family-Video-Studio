@@ -55,6 +55,11 @@ public sealed class ProjectDocument
     public FinalExportInfo? FinalExport { get; set; }
 
     /// <summary>The last export settings chosen in the export dialog.</summary>
+    /// <summary>Scene track of the current synchronisation (ticket 11), or null before the first analysis.</summary>
+    [JsonPropertyName("scenes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SceneTrack? Scenes { get; set; }
+
     [JsonPropertyName("export_settings")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ExportSettings? ExportSettings { get; set; }
