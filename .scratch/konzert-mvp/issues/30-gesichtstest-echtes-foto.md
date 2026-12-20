@@ -1,6 +1,6 @@
 # 30 · Gesichtserkennung mit echtem Foto testen
 
-Status: needs-info
+Status: wontfix
 Blocked by: Keine
 
 - [Spezifikation](../spec.md)

@@ -76,6 +76,9 @@ public partial class MainWindow : Window
         InitializeTitles();
         InitializeCameraSwitching();
         InitializeScenes();
+        InitializeMulticamLayout();
+        // Narrow windows (ticket 28): the subtitle gives its room to the header buttons.
+        SizeChanged += (_, e) => SubtitleText.IsVisible = e.NewSize.Width >= 1500;
         FillPromptTemplates();
         InitializeTimeline();
         InitializePresets();
@@ -592,7 +595,7 @@ public partial class MainWindow : Window
     {
         var approved = hasDraft && ConcertDraftEngine.IsExportApproved(_project!);
         var hasGaps = hasDraft && _project!.Draft!.Warnings.Count > 0;
-        ApproveBtn.Content = hasGaps ? "Als unvollständig freigeben" : "Geprüfte Fassung freigeben";
+        ApproveBtn.Content = hasGaps ? "Unvollständig freigeben" : "Fassung freigeben";
         ApproveBtn.IsEnabled = hasDraft && !approved && !_busy;
         ExportBtn.IsEnabled = approved && !_busy;
         SaveAsBtn.IsEnabled = _project is not null && !_busy;

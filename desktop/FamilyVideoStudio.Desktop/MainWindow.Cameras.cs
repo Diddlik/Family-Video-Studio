@@ -202,6 +202,20 @@ public partial class MainWindow
 
     // ---- Multicam strip ----
 
+    /// <summary>Below this height of the center area the multicam strip drops its pictures, so the monitor keeps its room (ticket 28).</summary>
+    private const double MulticamCompactBelow = 560;
+    private bool _multicamCompact;
+
+    private void InitializeMulticamLayout() =>
+        CenterGrid.SizeChanged += (_, e) =>
+        {
+            var compact = e.NewSize.Height < MulticamCompactBelow;
+            if (compact == _multicamCompact) return;
+            _multicamCompact = compact;
+            foreach (var tile in _multicamTiles)
+                ((Control)tile.Image.Parent!).IsVisible = !compact;
+        };
+
     private void RebuildMulticamPanel()
     {
         _multicamCts?.Cancel();
@@ -239,6 +253,7 @@ public partial class MainWindow
             };
             var recordingId = rec.Id;
             button.Click += (_, _) => SwapCamera(recordingId, Timeline.PlayheadFrame);
+            ((Control)image.Parent!).IsVisible = !_multicamCompact;
             _multicamTiles.Add((rec.Id, button, image, note));
             MulticamPanel.Children.Add(button);
         }
