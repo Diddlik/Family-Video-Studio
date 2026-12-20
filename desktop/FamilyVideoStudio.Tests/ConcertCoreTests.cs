@@ -333,6 +333,32 @@ public sealed class ConcertCoreTests : IDisposable
     }
 
     [Fact]
+    public void Resync_KeepsCameraSwitches_AndReplansOnlyWherePictureIsGone()
+    {
+        var project = SampleProject(TestSources.Placeholder("Resync-Bühne.mov"), TestSources.Placeholder("Resync-Seite.mov"));
+        var (stage, side) = (project.Recordings[0].Id, project.Recordings[1].Id);
+        ConcertDraftEngine.ReplaceRange(project, 0, 150, stage);
+        ConcertDraftEngine.ReplaceRange(project, 50, 100, side); // the user's switch
+        ConcertDraftEngine.SplitClipAt(project, 25);             // and a split
+        var before = project.Draft!.Video.Select(c => (c.StartFrame, c.EndFrame, c.Recording)).ToList();
+
+        // Same picture coverage: nothing changes, splits included.
+        var same = System.Text.Json.JsonSerializer.Deserialize<SyncReport>(System.Text.Json.JsonSerializer.Serialize(project.Synchronization))!;
+        var (kept, keptLost) = ConcertDraftEngine.CarryOver(project, same, project.Draft);
+        Assert.Equal(before, kept.Video.Select(c => (c.StartFrame, c.EndFrame, c.Recording)));
+        Assert.Empty(keptLost);
+
+        // The side camera now only has safe picture until frame 80: from there the stage camera takes over, and the user is told.
+        var shorter = System.Text.Json.JsonSerializer.Deserialize<SyncReport>(System.Text.Json.JsonSerializer.Serialize(project.Synchronization))!;
+        shorter.Recordings[side][0].Video!.EndFrame = 80;
+        var (draft, lost) = ConcertDraftEngine.CarryOver(project, shorter, project.Draft);
+        Assert.Equal(side, draft.Video.Single(c => c.StartFrame <= 60 && 60 < c.EndFrame).Recording);
+        Assert.Equal(stage, draft.Video.Single(c => c.StartFrame <= 90 && 90 < c.EndFrame).Recording);
+        Assert.Contains(draft.Video, c => c.EndFrame == 25); // the split stays
+        Assert.Contains(lost, m => m.Contains("Seite") && m.Contains("kein sicheres Bild"));
+    }
+
+    [Fact]
     public void AdoptSceneSections_KeepsTheUsersOwnMarks()
     {
         var (project, analysis) = SceneConcert("Szenen-eigene");

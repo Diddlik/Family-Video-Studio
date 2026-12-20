@@ -935,6 +935,66 @@ public static class ConcertDraftEngine
     /// clipped to it, and cuts stay only over trimmable sections. The picture is planned again with the kept direction.
     /// Neither the project nor <paramref name="previous"/> is changed. Returns what had to be discarded.
     /// </summary>
+    /// <summary>
+    /// Keeps the camera chosen for every moment (by hand, Smart-Schnitt or KI-Regie) where that camera still has
+    /// safely synchronized picture on the new timeline; clip boundaries and splits stay. Only where it does not,
+    /// and where there was no picture before, the newly <paramref name="planned"/> picture is used.
+    /// </summary>
+    private static List<MediaSpan> CarryVideo(
+        ProjectDocument project, SyncReport report, IReadOnlyList<MediaSpan>? previous, List<MediaSpan> planned, List<string> discarded)
+    {
+        if (previous is not { Count: > 0 }) return planned;
+        var (start, end) = (report.StartFrame, report.EndFrame);
+        var result = new List<MediaSpan>();
+        var pos = start;
+        void Fill(int a, int b)
+        {
+            if (a < b) result.AddRange(Inside(planned, [(a, b)]));
+        }
+        foreach (var clip in previous.OrderBy(c => c.StartFrame))
+        {
+            var first = Math.Max(Math.Max(clip.StartFrame, start), pos);
+            var last = Math.Min(clip.EndFrame, end);
+            if (first >= last) continue;
+            Fill(pos, first);
+            pos = first;
+            var sources = clip.Recording is not null && report.Recordings.TryGetValue(clip.Recording, out var list)
+                ? list.Where(x => SyncStatus.IsSafe(x.Status) && x.Video is not null).ToList()
+                : [];
+            var lost = 0;
+            while (pos < last)
+            {
+                // The source the clip used, if it still covers this moment; else another file of the same camera.
+                var source = sources.Where(x => x.Video!.StartFrame <= pos && pos < x.Video.EndFrame)
+                    .OrderByDescending(x => x.SourceIndex == clip.SourceIndex)
+                    .FirstOrDefault();
+                if (source is null)
+                {
+                    var next = sources.Select(x => x.Video!.StartFrame).Where(f => f > pos && f < last).DefaultIfEmpty(last).Min();
+                    if (clip.Recording is not null) lost += next - pos;
+                    Fill(pos, next);
+                    pos = next;
+                    continue;
+                }
+                var stop = Math.Min(last, source.Video!.EndFrame);
+                result.Add(new MediaSpan
+                {
+                    StartFrame = pos, EndFrame = stop, Recording = clip.Recording,
+                    SourceIndex = source.SourceIndex, StreamIndex = source.Video.StreamIndex,
+                });
+                pos = stop;
+            }
+            if (lost > 0)
+            {
+                var name = project.Recordings.FirstOrDefault(r => r.Id == clip.Recording)?.Name ?? clip.Recording;
+                discarded.Add($"Kamera „{name}“ {TimeFormat.SecondsSpan(first, last, report.Fps)} hat in der neuen Synchronisation "
+                    + $"{TimeFormat.Seconds(lost, report.Fps)} s kein sicheres Bild mehr; dort wurde neu geplant.");
+            }
+        }
+        Fill(pos, end);
+        return result;
+    }
+
     internal static (DraftDocument Draft, List<string> Discarded) CarryOver(ProjectDocument project, SyncReport report, DraftDocument? previous)
     {
         var (start, end) = (report.StartFrame, report.EndFrame);
@@ -1008,7 +1068,7 @@ public static class ConcertDraftEngine
             Sections = sections,
             Cuts = cuts,
             Brightness = brightness,
-            Video = Inside(PlanVideo(project, report, direction), KeptIntervals(cuts, start, end)),
+            Video = Inside(CarryVideo(project, report, previous?.Video, PlanVideo(project, report, direction), discarded), KeptIntervals(cuts, start, end)),
         };
         var minTitle = Math.Max(1, report.Fps / 5);
         var titles = new List<TitleSpan>();

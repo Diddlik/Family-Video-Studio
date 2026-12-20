@@ -36,6 +36,13 @@ Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgeset
 - [26 · Übergänge: fünf Standards, Projektregel und Ausnahmen](issues/26-uebergaenge.md)
 - [11 · KI-Szenenerkennung als Grundlage für den automatischen Schnitt](issues/11-ki-szenenerkennung.md)
 - [14 · Regie-Prompts als Vorlage speichern und Verlauf](issues/14-prompt-vorlagen-verlauf.md)
+- [27 · Kamerawechsel bei neuer Synchronisation erhalten](issues/27-kamerawechsel-resync.md)
 
 ## Offen, nach Priorität
+
+- [32 · Separate Tonspuren hinzufügen](issues/32-separate-tonspuren.md) (needs-info)
+- [28 · Monitor bei kleinem Fenster nicht quetschen](issues/28-monitor-kleines-fenster.md)
+- [29 · Neue Bedienung in der laufenden App prüfen](issues/29-ui-pruefung-von-hand.md) (ready-for-human)
+- [31 · Kleinigkeiten: Grafikkarten-Hinweis und Testwarnung](issues/31-aufraeumen-export-hinweis.md)
+- [30 · Gesichtserkennung mit echtem Foto testen](issues/30-gesichtstest-echtes-foto.md) (needs-info)
 
