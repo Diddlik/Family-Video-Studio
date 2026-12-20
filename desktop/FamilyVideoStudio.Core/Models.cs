@@ -385,6 +385,11 @@ public sealed class DraftDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public TransitionSettings? Transitions { get; set; }
 
+    /// <summary>Free sound tracks over the master sound (ticket 32), or null when there are none.</summary>
+    [JsonPropertyName("audio_tracks")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<AudioTrack>? AudioTracks { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }

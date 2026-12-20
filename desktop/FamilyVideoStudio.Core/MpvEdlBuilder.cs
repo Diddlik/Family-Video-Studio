@@ -15,7 +15,11 @@ public sealed record MpvEdlPlan(
     string VideoEdl,
     string AudioEdl,
     IReadOnlyList<PlaybackSegmentMap> Segments,
-    double TotalDurationSeconds);
+    double TotalDurationSeconds)
+{
+    /// <summary>One audio EDL per free sound track (ticket 32), silence up to its start; only for the cut film.</summary>
+    public IReadOnlyList<string> TrackEdls { get; init; } = [];
+}
 
 /// <summary>Rendered previews of the cards (ticket 25) that replace the film start or end, or stand before or after it.</summary>
 public sealed record CardPreviewPart(string Path, double Seconds, bool Alone);
@@ -133,7 +137,20 @@ public static class MpvEdlBuilder
         if (outro is { Alone: true } && silencePlaceholderPath is not null)
             AppendRepeatedPlaceholder(audioSb, silencePlaceholderPath, outro.Seconds, 10.0);
 
-        return new MpvEdlPlan(videoSb.ToString(), audioSb.ToString(), segments, cursorSec);
+        // Free tracks run through the cut film only; the full concert view has no place for them.
+        var trackEdls = new List<string>();
+        if (skipCuts && silencePlaceholderPath is not null)
+        {
+            foreach (var p in AudioTrackPlanner.Place(draft, report.Fps))
+            {
+                var sb = new StringBuilder("# mpv EDL v0\n!delay_open,media_type=audio\n");
+                AppendRepeatedPlaceholder(sb, silencePlaceholderPath, p.Start, 10.0);
+                AppendEntry(sb, p.Track.Path, 0.0, p.End - p.Start);
+                trackEdls.Add(sb.ToString());
+            }
+        }
+
+        return new MpvEdlPlan(videoSb.ToString(), audioSb.ToString(), segments, cursorSec) { TrackEdls = trackEdls };
     }
 
     /// <summary>Puts <paramref name="path"/> in place of the picture between two film times, trimming the entries around it.</summary>

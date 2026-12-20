@@ -118,7 +118,9 @@ public sealed class LibMpvPlayer : IDisposable
         return true;
     }
 
-    public void LoadEdl(string videoEdlPath, string? audioEdlPath, double? seekSeconds = null, bool autoPlay = false, string? subtitlePath = null)
+    /// <param name="trackEdlPaths">Free sound tracks (ticket 32), mixed with the main sound at their own volume.</param>
+    public void LoadEdl(string videoEdlPath, string? audioEdlPath, double? seekSeconds = null, bool autoPlay = false, string? subtitlePath = null,
+        IReadOnlyList<string>? trackEdlPaths = null)
     {
         if (_handle == 0) return;
         lock (_sync)
@@ -128,8 +130,21 @@ public sealed class LibMpvPlayer : IDisposable
             // Titles (Ticket 23) come as ASS subtitles, rendered by libass like in the export.
             SetPropertyString("sub-files", subtitlePath ?? "");
             SetPropertyString("sid", string.IsNullOrEmpty(subtitlePath) ? "no" : "auto");
-            SetPropertyString("audio-files", audioEdlPath ?? "");
-            SetPropertyString("aid", string.IsNullOrEmpty(audioEdlPath) ? "no" : "auto");
+            var tracks = string.IsNullOrEmpty(audioEdlPath) ? [] : trackEdlPaths ?? [];
+            if (tracks.Count > 0)
+            {
+                // The video EDL has no sound, so the main sound is aid1 and the tracks follow; amix without normalising keeps every volume.
+                SetPropertyString("audio-files", string.Join(Path.PathSeparator, tracks.Prepend(audioEdlPath!)));
+                SetPropertyString("aid", "no");
+                var inputs = string.Concat(Enumerable.Range(1, tracks.Count + 1).Select(i => $"[aid{i}]"));
+                SetPropertyString("lavfi-complex", $"{inputs}amix=inputs={tracks.Count + 1}:duration=first:normalize=0[ao]");
+            }
+            else
+            {
+                SetPropertyString("lavfi-complex", "");
+                SetPropertyString("audio-files", audioEdlPath ?? "");
+                SetPropertyString("aid", string.IsNullOrEmpty(audioEdlPath) ? "no" : "auto");
+            }
             Command("loadfile", videoEdlPath, "replace");
             _pendingSeek = seekSeconds.HasValue && seekSeconds.Value > 0 ? seekSeconds.Value : null;
             _pendingAutoPlay = autoPlay;
@@ -154,6 +169,7 @@ public sealed class LibMpvPlayer : IDisposable
             {
                 _loadedSinglePath = filePath;
                 SetPropertyFlag("pause", true);
+                SetPropertyString("lavfi-complex", "");
                 SetPropertyString("audio-files", "");
                 SetPropertyString("aid", "no");
                 SetPropertyString("sub-files", "");

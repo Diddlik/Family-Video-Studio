@@ -11,7 +11,8 @@ public sealed record DraftSnapshot(
     List<TitleSpan>? Titles = null,
     TitleCard? Intro = null,
     TitleCard? Outro = null,
-    TransitionSettings? Transitions = null);
+    TransitionSettings? Transitions = null,
+    List<AudioTrack>? AudioTracks = null);
 
 public static class ConcertDraftEngine
 {
@@ -29,7 +30,8 @@ public static class ConcertDraftEngine
             draft.Titles?.Select(t => t.Clone()).ToList(),
             draft.Intro?.Clone(),
             draft.Outro?.Clone(),
-            draft.Transitions?.Clone());
+            draft.Transitions?.Clone(),
+            draft.AudioTracks?.Select(t => t.Clone()).ToList());
 
     public static int LeadingCutEnd(DraftDocument draft, SyncReport report) =>
         draft.Cuts.Count > 0 && draft.Cuts[0].StartFrame == report.StartFrame
@@ -557,6 +559,7 @@ public static class ConcertDraftEngine
         draft.Intro = snapshot.Intro?.Clone();
         draft.Outro = snapshot.Outro?.Clone();
         draft.Transitions = snapshot.Transitions?.Clone();
+        draft.AudioTracks = snapshot.AudioTracks?.Select(t => t.Clone()).ToList();
         FinalizeDraft(project, draft, report);
     }
 
@@ -667,6 +670,7 @@ public static class ConcertDraftEngine
         if (draft.Intro is not null) canonical["intro"] = draft.Intro;
         if (draft.Outro is not null) canonical["outro"] = draft.Outro;
         if (draft.Transitions is not null) canonical["transitions"] = draft.Transitions;
+        if (draft.AudioTracks is { Count: > 0 } tracks) canonical["audio_tracks"] = tracks;
         var raw = JsonSerializer.Serialize(canonical);
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         return Convert.ToHexString(hash).ToLowerInvariant();
@@ -865,6 +869,26 @@ public static class ConcertDraftEngine
             throw new InvalidOperationException("Titelkarte und Abspann, die über dem Film liegen, sind zusammen länger als der Film.");
     }
 
+    /// <summary>Replaces the free sound tracks (ticket 32); like any edit it withdraws the approval.</summary>
+    public static void SetAudioTracks(ProjectDocument project, IEnumerable<AudioTrack> tracks)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        var list = tracks.Select(t => t.Clone()).ToList();
+        var previous = draft.AudioTracks;
+        draft.AudioTracks = list.Count == 0 ? null : list;
+        try
+        {
+            AudioTrackPlanner.Validate(draft, report);
+        }
+        catch
+        {
+            draft.AudioTracks = previous;
+            throw;
+        }
+        FinalizeDraft(project, draft, report);
+    }
+
     /// <summary>Sets the transition rules and exceptions; like any edit it withdraws the approval.</summary>
     public static void SetTransitions(ProjectDocument project, TransitionSettings? settings)
     {
@@ -921,6 +945,7 @@ public static class ConcertDraftEngine
         ValidateTitles(draft, report);
         ValidateCards(draft, report);
         ValidateTransitions(draft);
+        AudioTrackPlanner.Validate(draft, report);
         draft.Brightness = NormalizeBrightness(draft.Brightness, project);
         var keep = KeptIntervals(draft.Cuts, report.StartFrame, report.EndFrame);
         draft.Audio = Inside(BuildMasterAudio(report), keep);
@@ -1097,6 +1122,19 @@ public static class ConcertDraftEngine
             set(kept);
         }
         draft.Transitions = previous?.Transitions?.Clone();
+        var tracks = new List<AudioTrack>();
+        foreach (var track in previous?.AudioTracks ?? [])
+        {
+            if (track.StartFrame >= end)
+            {
+                discarded.Add($"Tonspur „{track.Name}“ beginnt nach dem Konzert und wurde entfernt.");
+                continue;
+            }
+            var kept = track.Clone();
+            kept.StartFrame = Math.Max(track.StartFrame, start);
+            tracks.Add(kept);
+        }
+        draft.AudioTracks = tracks.Count > 0 ? tracks : null;
         try { ValidateCards(draft, report); }
         catch
         {

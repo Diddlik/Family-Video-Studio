@@ -326,7 +326,8 @@ public partial class MainWindow : Window
         var hasGaps = _project.Draft.Warnings.Count > 0
             || _project.Draft.Video.Any(c => c.Recording is null)
             || _project.Draft.Audio.Any(c => c.Recording is null)
-            || introCard?.Alone == true || outroCard?.Alone == true; // cards alone play silence
+            || introCard?.Alone == true || outroCard?.Alone == true // cards alone play silence
+            || (_skipCuts && _project.Draft.AudioTracks is { Count: > 0 }); // free tracks start after silence
         if (hasGaps)
         {
             var placeholderDir = Path.Combine(Path.GetTempPath(), "FamilyVideoStudio", "placeholders");
@@ -358,10 +359,19 @@ public partial class MainWindow : Window
         if (hasAudioEntries)
             File.WriteAllText(audioPath, _activeEdl.AudioEdl, utf8NoBom);
 
+        var trackPaths = new List<string>();
+        for (var i = 0; i < _activeEdl.TrackEdls.Count; i++)
+        {
+            var path = Path.Combine(_edlDir!, $"{_project.Id}_track{i + 1}.edl");
+            File.WriteAllText(path, _activeEdl.TrackEdls[i], utf8NoBom);
+            trackPaths.Add(path);
+        }
+
         var seekSec = MpvEdlBuilder.MapOriginalFrameToOutputTime(_activeEdl.Segments, keepFrame, _project.Synchronization.Fps);
         if (_mpv.IsInitialized)
         {
-            _mpv.LoadEdl(videoPath, hasAudioEntries ? audioPath : null, seekSeconds: seekSec, autoPlay: autoPlay, subtitlePath: WriteTitleSubtitles());
+            _mpv.LoadEdl(videoPath, hasAudioEntries ? audioPath : null, seekSeconds: seekSec, autoPlay: autoPlay, subtitlePath: WriteTitleSubtitles(),
+                trackEdlPaths: trackPaths);
         }
         UpdateMonitorHud(keepFrame);
         ApplyLiveBrightnessForFrame(keepFrame);
@@ -590,6 +600,7 @@ public partial class MainWindow : Window
         IntroCardBtn.IsEnabled = hasDraft && !_busy;
         OutroCardBtn.IsEnabled = hasDraft && !_busy;
         TransitionsBtn.IsEnabled = hasDraft && !_busy;
+        AudioTracksBtn.IsEnabled = hasDraft && !_busy;
 
         if (!hasDraft)
         {

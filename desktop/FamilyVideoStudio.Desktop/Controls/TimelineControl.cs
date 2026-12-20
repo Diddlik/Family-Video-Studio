@@ -26,6 +26,7 @@ public sealed class TimelineControl : Control
     private const double SectionBarHeight = 16;
     private const double TitleRowHeight = 26;
     private const double SceneRowHeight = 22;
+    private const double MusicRowHeight = 24;
     private const double TitleEdgeHit = 6;
     private const double HandleWidth = 10;
     private const double HandleHitSlack = 3;
@@ -44,6 +45,7 @@ public sealed class TimelineControl : Control
     private static readonly ImmutableSolidColorBrush GapClipBrush = Solid("#2A2E35");
     private static readonly ImmutableSolidColorBrush AudioClipBrush = Solid("#1A4F3F");
     private static readonly ImmutableSolidColorBrush AudioMissingBrush = Solid("#8C4324");
+    private static readonly ImmutableSolidColorBrush MusicMutedBrush = Solid("#2A3138");
     private static readonly ImmutableSolidColorBrush CutFillBrush = new ImmutableSolidColorBrush(Color.FromArgb(185, 22, 13, 14));
     private static readonly ImmutableSolidColorBrush BadgeBrush = new ImmutableSolidColorBrush(Color.FromArgb(210, 14, 18, 23));
     private static readonly ImmutableSolidColorBrush RestoreButtonBrush = Solid("#2F6FEB");
@@ -442,6 +444,7 @@ public sealed class TimelineControl : Control
             + RowGap + ProgramRowHeight
             + recCount * (VideoRowHeight + RowGap)
             + RowGap + AudioRowHeight
+            + (_project?.Draft?.AudioTracks?.Count ?? 0) * (MusicRowHeight + RowGap)
             + RowGap + SectionBarHeight
             + RowGap + TitleRowHeight
             + RowGap + SceneRowHeight + 6;
@@ -626,6 +629,7 @@ public sealed class TimelineControl : Control
         _tracksBottom = y + AudioRowHeight;
         var allTracksHeight = _tracksBottom - _tracksTop;
         y = _tracksBottom + RowGap;
+        y = DrawMusicRows(ctx, draft, sync, y, totalW);
         _sectionTop = y;
 
         // 5. Removed ranges across all tracks
@@ -716,6 +720,35 @@ public sealed class TimelineControl : Control
         ctx.FillRectangle(brush, r);
         ctx.DrawLine(TransitionPen, r.TopLeft, r.BottomRight);
         ctx.DrawLine(TransitionPen, r.BottomLeft, r.TopRight);
+    }
+
+    /// <summary>
+    /// Free sound tracks (ticket 32), one row each, below the cut tracks: they run through removed parts, so the bar
+    /// reaches as far into the concert as the film plays the track.
+    /// </summary>
+    private double DrawMusicRows(DrawingContext ctx, DraftDocument draft, SyncReport sync, double y, double totalW)
+    {
+        if (draft.AudioTracks is not { Count: > 0 } tracks) return y;
+        for (var i = 0; i < tracks.Count; i++)
+        {
+            var track = tracks[i];
+            DrawTrackHeader(ctx, y, MusicRowHeight, $"M{i + 1}", track.Muted ? $"{track.Name} (stumm)" : track.Name, AccentAudioBrush);
+            ctx.FillRectangle(AudioRowBrush, new Rect(HeaderWidth, y, totalW - HeaderWidth, MusicRowHeight));
+            if (AudioTrackPlanner.PlaceOne(draft, track, sync.Fps) is { } placement)
+            {
+                var (start, end) = AudioTrackPlanner.ConcertSpan(draft, placement, sync.Fps);
+                if (SpanRect(start, end, y + 2, MusicRowHeight - 4, 2) is { } rect)
+                {
+                    DrawClip(ctx, track.Muted ? MusicMutedBrush : AudioClipBrush, ClipBorderPen, rect);
+                    if (rect.Width > 40)
+                        using (ctx.PushClip(rect.Deflate(2)))
+                            ctx.DrawText(Text(placement.FadeStart is null ? track.Name : $"{track.Name} · blendet am Filmende aus", 10, TextLabelBrush),
+                                new Point(rect.X + 4, rect.Y + 3));
+                }
+            }
+            y += MusicRowHeight + RowGap;
+        }
+        return y;
     }
 
     private void DrawTitleRow(DrawingContext ctx, DraftDocument draft, double y, double totalW)

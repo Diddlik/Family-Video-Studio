@@ -16,6 +16,9 @@ Eine unveränderte Originaldatei einer **Aufnahme**.
 **Master-Ton**  
 Die durchgehende Tonfassung, an der der Bildschnitt eines **Konzerts** ausgerichtet wird. Sie folgt einer bevorzugten Tonquelle und kann freigegebene Ersatzabschnitte enthalten.
 
+**Tonspur**  
+Eine freie Tondatei, etwa Musik oder ein Kommentar, die zusätzlich zum **Master-Ton** in Originallautstärke klingt. Sie beginnt an einer Stelle des **Konzerts** und läuft durch Kürzungen hindurch. Synchroner Ton wie ein Rekorder ist keine Tonspur, sondern eine **Aufnahme**.
+
 **Konzertprofil**  
 Die Regeln für einen vollständigen **Schnittentwurf** eines **Konzerts** mit durchlaufendem **Master-Ton** bei Perspektivwechseln.
 

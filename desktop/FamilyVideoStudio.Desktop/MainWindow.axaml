@@ -40,6 +40,7 @@
           <Button x:Name="IntroCardBtn" Content="Titelkarte …" IsEnabled="False" Click="OnIntroCardClick" ToolTip.Tip="Titelkarte am Filmanfang, auch Vorschaubild der MP4" />
           <Button x:Name="OutroCardBtn" Content="Abspann …" IsEnabled="False" Click="OnOutroCardClick" ToolTip.Tip="Karte am Filmende" />
           <Button x:Name="TransitionsBtn" Content="Übergänge …" IsEnabled="False" Click="OnTransitionsClick" ToolTip.Tip="Übergänge bei Kamerawechseln und Kürzungen" />
+          <Button x:Name="AudioTracksBtn" Content="Tonspuren …" IsEnabled="False" Click="OnAudioTracksClick" ToolTip.Tip="Musik oder Kommentar zusätzlich zum Master-Ton" />
           <Button x:Name="ApproveBtn" Content="Geprüfte Fassung freigeben" IsEnabled="False" Click="OnApproveClick" />
           <Button x:Name="ExportBtn" Content="Exportieren …" IsEnabled="False" Click="OnExportClick" />
         </StackPanel>

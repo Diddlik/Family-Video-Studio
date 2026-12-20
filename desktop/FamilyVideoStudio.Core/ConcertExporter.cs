@@ -54,7 +54,10 @@ public static class ConcertExporter
         var plan = TransitionPlanner.Plan(project);
         var videoPieces = TransitionPlanner.VideoPieces(draft, plan);
         var audioPieces = TransitionPlanner.AudioPieces(draft, plan);
-        var steps = new ExportSteps(progress, videoPieces.Count + audioPieces.Count + 1 + cards.Count);
+        var tracks = AudioTrackPlanner.Place(draft, report.Fps);
+        foreach (var t in tracks.Where(t => !File.Exists(t.Track.Path)))
+            throw new FileNotFoundException($"Die Datei der Tonspur „{t.Track.Name}“ fehlt: {t.Track.Path}");
+        var steps = new ExportSteps(progress, videoPieces.Count + audioPieces.Count + 1 + cards.Count + (tracks.Count > 0 ? 1 : 0));
 
         try
         {
@@ -70,6 +73,19 @@ public static class ConcertExporter
             }
             var videoConcat = await RenderVideoClipsAsync(workspace, report, draft, settings, steps, cancellationToken, layers, videoPieces);
             var audioConcat = await RenderAudioClipsAsync(workspace, report, steps, cancellationToken, layers, audioPieces);
+            List<string> audioInput = ["-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-i", audioConcat];
+            if (tracks.Count > 0)
+            {
+                steps.Report("Zusätzliche Tonspuren werden gemischt …");
+                var mixed = Path.Combine(workspace, "audio-mixed.wav");
+                List<string> mix = ["-nostdin", "-xerror", "-n", .. audioInput];
+                foreach (var t in tracks)
+                    mix.AddRange(["-protocol_whitelist", "file", "-i", t.Track.Path]);
+                mix.AddRange(["-filter_complex", AudioTrackPlanner.MixGraph(tracks), "-map", "[out]", "-c:a", "pcm_s16le", "-rf64", "auto", mixed]);
+                await RunFfmpegAsync(mix, cancellationToken);
+                audioInput = ["-i", mixed];
+                steps.Done();
+            }
             // The title card is the picture of the file in Explorer and in players; without one, the closing card.
             string? cover = null;
             if (layers.FirstOrDefault() is { } coverLayer)
@@ -85,7 +101,7 @@ public static class ConcertExporter
             List<string> mux = [
                 "-nostdin", "-xerror", "-n",
                 "-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-i", videoConcat,
-                "-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-i", audioConcat,
+                .. audioInput,
             ];
             if (cover is not null)
                 mux.AddRange(["-i", cover]);
