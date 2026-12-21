@@ -39,6 +39,8 @@ Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgeset
 - [27 · Kamerawechsel bei neuer Synchronisation erhalten](issues/27-kamerawechsel-resync.md)
 - [32 · Separate Tonspuren hinzufügen](issues/32-separate-tonspuren.md)
 - [28 · Monitor bei kleinem Fenster nicht quetschen](issues/28-monitor-kleines-fenster.md)
+- [31 · Kleinigkeiten: Grafikkarten-Hinweis und Testwarnung](issues/31-aufraeumen-export-hinweis.md)
+- [33 · Urlaubs-Highlights aus langem Material (ca. 1 h → 5–10 min)](issues/33-urlaub-highlights-langes-material.md)
 
 ## Verworfen
 
@@ -47,5 +49,4 @@ Diese Tickets wurden im inzwischen entfernten Python-CLI-/Browser-Studio umgeset
 ## Offen, nach Priorität
 
 - [29 · Neue Bedienung in der laufenden App prüfen](issues/29-ui-pruefung-von-hand.md) (ready-for-human)
-- [31 · Kleinigkeiten: Grafikkarten-Hinweis und Testwarnung](issues/31-aufraeumen-export-hinweis.md)
 
