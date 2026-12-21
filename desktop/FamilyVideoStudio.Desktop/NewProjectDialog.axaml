@@ -39,7 +39,7 @@
       </StackPanel>
       <TextBlock x:Name="ErrorText" IsVisible="False" Foreground="#F28B82" FontSize="12" TextWrapping="Wrap" />
       <Grid ColumnDefinitions="*,Auto,Auto">
-        <TextBlock Text="Tipp: Bei einer einzelnen Kamera (z. B. Urlaub) werden die Clips chronologisch aneinandergereiht; bei mehreren Kameras richtet Audio-Sync sie automatisch aus."
+        <TextBlock Text="Tipp: Im Profil Urlaub alle Clips (auch von mehreren Handys) in eine Aufnahme legen – sie werden automatisch nach Aufnahmedatum sortiert. Bei mehreren Aufnahmen richtet Audio-Sync sie als Multicam aus."
                    FontSize="11.5" Foreground="#7F8C9A" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
         <Button x:Name="CancelBtn" Grid.Column="1" Content="Abbrechen" Margin="0,0,8,0" Click="OnCancelClick" />
         <Button x:Name="CreateBtn" Grid.Column="2" Content="Projekt anlegen &amp; synchronisieren" Classes="accent" Click="OnCreateClick" />

@@ -12,7 +12,8 @@ public sealed record ProbeResult(
     string? Error,
     IReadOnlyList<int>? AudioStreams = null,
     int? VideoWidth = null,
-    int? VideoHeight = null);
+    int? VideoHeight = null,
+    DateTimeOffset? RecordedAt = null);
 
 public static class MediaProbe
 {
@@ -92,7 +93,7 @@ public static class MediaProbe
             if (duration <= 0 || (videoIdx is null && audioIdx is null))
                 return new ProbeResult(path, 0, videoIdx, audioIdx, "Keine gültige Dauer oder Medienstreams gefunden.");
 
-            return new ProbeResult(path, duration, videoIdx, audioIdx, null, audioStreams, width, height);
+            return new ProbeResult(path, duration, videoIdx, audioIdx, null, audioStreams, width, height, TryReadRecordedAt(root));
         }
         catch (OperationCanceledException)
         {
@@ -102,6 +103,63 @@ public static class MediaProbe
         {
             return new ProbeResult(path, 0, null, null, ex.Message);
         }
+    }
+
+    private static DateTimeOffset? TryReadRecordedAt(JsonElement root)
+    {
+        if (root.TryGetProperty("format", out var fmt) && fmt.TryGetProperty("tags", out var fmtTags)
+            && TryReadTagTimestamp(fmtTags) is { } fromFormat)
+        {
+            return fromFormat;
+        }
+
+        if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var stream in streams.EnumerateArray())
+            {
+                if (stream.TryGetProperty("tags", out var streamTags)
+                    && TryReadTagTimestamp(streamTags) is { } fromStream)
+                {
+                    return fromStream;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static DateTimeOffset? TryReadTagTimestamp(JsonElement tags)
+    {
+        if (tags.ValueKind != JsonValueKind.Object) return null;
+
+        string? creationTime = null;
+        foreach (var prop in tags.EnumerateObject())
+        {
+            if (prop.Value.ValueKind != JsonValueKind.String) continue;
+            if (prop.Name.Equals("com.apple.quicktime.creationdate", StringComparison.OrdinalIgnoreCase)
+                && ParseTimestamp(prop.Value.GetString()) is { } appleDate)
+            {
+                return appleDate;
+            }
+            if (prop.Name.Equals("creation_time", StringComparison.OrdinalIgnoreCase))
+            {
+                creationTime = prop.Value.GetString();
+            }
+        }
+
+        return ParseTimestamp(creationTime);
+    }
+
+    private static DateTimeOffset? ParseTimestamp(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        if (DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dto)
+            && dto.Year >= 1990)
+        {
+            return dto.ToUniversalTime();
+        }
+        return null;
     }
 
     private static bool IsQuarterTurn(JsonElement stream)

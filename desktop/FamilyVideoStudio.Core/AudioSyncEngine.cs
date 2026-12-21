@@ -40,7 +40,11 @@ public static class AudioSyncEngine
                 .ToList(),
         };
 
-        await SynchronizeProjectAsync(project, progress, cancellationToken);
+        await SynchronizeProjectAsync(
+            project,
+            progress,
+            sortByRecordedTime: string.Equals(project.Profile, "urlaub", StringComparison.OrdinalIgnoreCase),
+            cancellationToken);
         return project;
     }
 
@@ -48,10 +52,17 @@ public static class AudioSyncEngine
     /// Synchronizes all source files and carries the draft over to the new timeline. The project is changed only at
     /// the end and all at once. The result says whether the draft changed and what had to be discarded.
     /// </summary>
-    public static async Task<ResyncResult> SynchronizeProjectAsync(
+    public static Task<ResyncResult> SynchronizeProjectAsync(
         ProjectDocument project,
         IProgress<AnalysisProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        SynchronizeProjectAsync(project, progress, sortByRecordedTime: false, ct);
+
+    private static async Task<ResyncResult> SynchronizeProjectAsync(
+        ProjectDocument project,
+        IProgress<AnalysisProgress>? progress,
+        bool sortByRecordedTime,
+        CancellationToken ct)
     {
         var totalFiles = Math.Max(1, project.Recordings.Sum(r => r.Sources.Count));
         var probed = new Dictionary<string, List<ProbeResult>>(StringComparer.Ordinal);
@@ -71,6 +82,22 @@ public static class AudioSyncEngine
             probed[rec.Id] = list;
         }
         progress?.Report(new AnalysisProgress(1, 2, "Dateiprüfung", 100, totalFiles, totalFiles));
+
+        if (sortByRecordedTime)
+        {
+            foreach (var rec in project.Recordings)
+            {
+                var ordered = rec.Sources
+                    .Zip(probed[rec.Id], (path, probe) => (Path: path, Probe: probe))
+                    .Select((item, index) => (Index: index, item.Path, item.Probe, RecordedAt: EffectiveRecordedAt(item.Probe)))
+                    .OrderBy(item => item.RecordedAt is null ? 1 : 0)
+                    .ThenBy(item => item.RecordedAt ?? DateTimeOffset.MaxValue)
+                    .ThenBy(item => item.Index)
+                    .ToList();
+                rec.Sources = ordered.Select(item => item.Path).ToList();
+                probed[rec.Id] = ordered.Select(item => item.Probe).ToList();
+            }
+        }
 
         // 2. Pick master recording: the chosen preferred audio source, otherwise the suggestion
         //    (longest total readable duration with audio, fallback longest readable).
@@ -349,6 +376,24 @@ public static class AudioSyncEngine
     }
 
     private static bool IsValidSeconds(double value) => double.IsFinite(value) && value is >= 0 and <= 1e9;
+
+    private static DateTimeOffset? EffectiveRecordedAt(ProbeResult probe)
+    {
+        if (probe.Error is not null) return null;
+        return probe.RecordedAt ?? TryGetLastWriteTimeUtc(probe.Path);
+    }
+
+    private static DateTimeOffset? TryGetLastWriteTimeUtc(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
 
     private static (double Offset, double Rate) ManualMapping(IReadOnlyList<SyncAnchor> anchors)
     {

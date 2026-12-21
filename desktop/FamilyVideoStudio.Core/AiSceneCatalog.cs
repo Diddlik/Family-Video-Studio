@@ -78,6 +78,7 @@ public sealed class AiSceneEntry
 
 public static class AiSceneCatalogBuilder
 {
+    public const int MaxVisionScenes = 160;
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public static string CatalogPath(string projectsDirectory, string projectId) =>
@@ -156,7 +157,7 @@ public static class AiSceneCatalogBuilder
 
         var totalSeconds = Math.Max(1.0, (report.EndFrame - report.StartFrame) / (double)report.Fps);
         // Hybrid Scene-Detect: Clip boundaries + Audio state transitions + Visual scene changes!
-        var detectedScenes = SceneDetector.DetectScenes(project, analysis);
+        var detectedScenes = SceneDetector.DetectScenes(project, analysis, MaxVisionScenes);
 
         // 1. Vision Camera Profiles (1 call per camera using 2 representative sharpest frames).
         var cameras = new List<AiCameraProfile>();

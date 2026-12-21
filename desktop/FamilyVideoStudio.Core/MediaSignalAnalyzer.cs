@@ -256,7 +256,6 @@ public static class MediaSignalAnalyzer
 
         var totalSeconds = Math.Max(1.0, (report.EndFrame - report.StartFrame) / (double)report.Fps);
         var sampleIntervalSec = totalSeconds > 1800 ? 4.0 : (totalSeconds > 300 ? 2.0 : 1.0);
-        var sampleFps = 1.0 / sampleIntervalSec;
         var detector = FaceDetector.Shared;
 
         foreach (var src in eligible)
@@ -264,11 +263,13 @@ public static class MediaSignalAnalyzer
             ct.ThrowIfCancellationRequested();
             var srcBaseDone = doneRecSec;
             var srcDur = Math.Max(0.1, src.Duration);
+            var srcIntervalSec = Math.Min(sampleIntervalSec, Math.Max(0.5, src.Duration / 2.0));
+            var srcSampleFps = 1.0 / srcIntervalSec;
             using var thumbs = new MemoryStream();
             var faceScores = new List<double>();
             var thumb = new byte[ThumbWidth * ThumbHeight];
             var framesRead = 0;
-            await ReadColorFramesAsync(src.Path, src.Video!.StreamIndex, sampleFps, frame =>
+            await ReadColorFramesAsync(src.Path, src.Video!.StreamIndex, srcSampleFps, frame =>
             {
                 DownscaleToGrayThumb(frame, thumb);
                 thumbs.Write(thumb);
@@ -276,7 +277,7 @@ public static class MediaSignalAnalyzer
                     ? 0.0
                     : FaceDetector.FaceScore(detector.Detect(frame, FaceFrameWidth, FaceFrameHeight), FaceFrameHeight));
                 framesRead++;
-                var cur = Math.Min(totalRecSec, srcBaseDone + Math.Min(srcDur, framesRead * sampleIntervalSec));
+                var cur = Math.Min(totalRecSec, srcBaseDone + Math.Min(srcDur, framesRead * srcIntervalSec));
                 progress?.Report(new AnalysisProgress(stepIndex, totalSteps, recordingName,
                     cur / totalRecSec * 100.0, cur, totalRecSec));
             }, ct);
@@ -286,13 +287,13 @@ public static class MediaSignalAnalyzer
             progress?.Report(new AnalysisProgress(stepIndex, totalSteps, recordingName,
                 Math.Min(100.0, doneRecSec / totalRecSec * 100.0), Math.Min(totalRecSec, doneRecSec), totalRecSec));
 
-            ExtractVideoSamplesFromRaw(raw, faceScores, src, report.Fps, sampleIntervalSec, samples);
+            ExtractVideoSamplesFromRaw(raw, faceScores, src, report.Fps, srcIntervalSec, samples);
         }
 
         return samples.OrderBy(s => s.Frame).ToList();
     }
 
-    private static void ExtractVideoSamplesFromRaw(
+    internal static void ExtractVideoSamplesFromRaw(
         byte[] raw, IReadOnlyList<double> faceScores, SyncSourceReport src, int fps, double sampleIntervalSec, List<VideoSample> samples)
     {
         var frameSize = ThumbWidth * ThumbHeight;
@@ -311,9 +312,12 @@ public static class MediaSignalAnalyzer
         {
             var offset = i * frameSize;
             var current = raw.AsSpan(offset, frameSize);
-            var sourceSec = (i + 0.5) * sampleIntervalSec;
+            var sourceSec = Math.Min((i + 0.5) * sampleIntervalSec, Math.Max(0.0, src.Duration - 0.5 / fps));
             var projectSec = src.OffsetSeconds + rate * sourceSec;
-            frames[i] = (int)Math.Round(projectSec * fps);
+            var f = (int)Math.Round(projectSec * fps);
+            frames[i] = i * sampleIntervalSec < src.Duration + 0.05 && src.Video.StartFrame < src.Video.EndFrame
+                ? Math.Clamp(f, src.Video.StartFrame, src.Video.EndFrame - 1)
+                : f;
 
             rawSharpness[i] = ComputeSharpness(current, ThumbWidth, ThumbHeight);
             exposures[i] = ComputeExposureScore(current);

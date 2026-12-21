@@ -12,7 +12,7 @@ public static class SceneDetector
     private const double MinSceneSeconds = 2.5;
     private const double MaxSceneSeconds = 45.0;
 
-    public static IReadOnlyList<DetectedScene> DetectScenes(ProjectDocument project, MediaSignalAnalysis analysis)
+    public static IReadOnlyList<DetectedScene> DetectScenes(ProjectDocument project, MediaSignalAnalysis analysis, int? maxScenes = null)
     {
         var report = project.Synchronization
             ?? throw new InvalidOperationException("Das Projekt ist noch nicht synchronisiert.");
@@ -150,34 +150,62 @@ public static class SceneDetector
             }
         }
 
-        // Cap total Vision calls for multi-hour footage (e.g. 2h vacation -> max ~60 scenes merged smoothly).
-        const int maxVisionScenes = 64;
-        while (scenes.Count > maxVisionScenes)
+        // Cap total Vision calls for multi-hour footage when requested, merging internal boundaries before clip boundaries.
+        if (maxScenes is int cap)
         {
-            var shortestIdx = 0;
-            var shortestLen = int.MaxValue;
-            for (var i = 0; i < scenes.Count; i++)
+            while (scenes.Count > cap)
             {
-                var len = scenes[i].EndFrame - scenes[i].StartFrame;
-                if (len < shortestLen)
-                {
-                    shortestLen = len;
-                    shortestIdx = i;
-                }
-            }
-            var mergeTarget = shortestIdx == 0 ? 1
-                : (shortestIdx == scenes.Count - 1 ? shortestIdx - 1
-                    : (scenes[shortestIdx - 1].AudioType == scenes[shortestIdx].AudioType ? shortestIdx - 1 : shortestIdx + 1));
+                int leftIdx;
+                int rightIdx;
 
-            var leftIdx = Math.Min(shortestIdx, mergeTarget);
-            var rightIdx = Math.Max(shortestIdx, mergeTarget);
-            var merged = new DetectedScene(
-                scenes[leftIdx].StartFrame,
-                scenes[rightIdx].EndFrame,
-                AiSceneCatalogBuilder.ClassifyAudioType(analysis, scenes[leftIdx].StartFrame, scenes[rightIdx].EndFrame),
-                scenes[leftIdx].BoundaryReason);
-            scenes[leftIdx] = merged;
-            scenes.RemoveAt(rightIdx);
+                var bestNonClipIdx = -1;
+                var bestNonClipLen = int.MaxValue;
+                for (var i = 1; i < scenes.Count; i++)
+                {
+                    if (scenes[i].BoundaryReason == SceneTrackEngine.FileBoundaryReason) continue;
+                    var combinedLen = (scenes[i - 1].EndFrame - scenes[i - 1].StartFrame)
+                        + (scenes[i].EndFrame - scenes[i].StartFrame);
+                    if (combinedLen < bestNonClipLen)
+                    {
+                        bestNonClipLen = combinedLen;
+                        bestNonClipIdx = i;
+                    }
+                }
+
+                if (bestNonClipIdx >= 1)
+                {
+                    leftIdx = bestNonClipIdx - 1;
+                    rightIdx = bestNonClipIdx;
+                }
+                else
+                {
+                    var shortestIdx = 0;
+                    var shortestLen = int.MaxValue;
+                    for (var i = 0; i < scenes.Count; i++)
+                    {
+                        var len = scenes[i].EndFrame - scenes[i].StartFrame;
+                        if (len < shortestLen)
+                        {
+                            shortestLen = len;
+                            shortestIdx = i;
+                        }
+                    }
+                    var mergeTarget = shortestIdx == 0 ? 1
+                        : (shortestIdx == scenes.Count - 1 ? shortestIdx - 1
+                            : (scenes[shortestIdx - 1].AudioType == scenes[shortestIdx].AudioType ? shortestIdx - 1 : shortestIdx + 1));
+
+                    leftIdx = Math.Min(shortestIdx, mergeTarget);
+                    rightIdx = Math.Max(shortestIdx, mergeTarget);
+                }
+
+                var merged = new DetectedScene(
+                    scenes[leftIdx].StartFrame,
+                    scenes[rightIdx].EndFrame,
+                    AiSceneCatalogBuilder.ClassifyAudioType(analysis, scenes[leftIdx].StartFrame, scenes[rightIdx].EndFrame),
+                    scenes[leftIdx].BoundaryReason);
+                scenes[leftIdx] = merged;
+                scenes.RemoveAt(rightIdx);
+            }
         }
 
         return scenes;

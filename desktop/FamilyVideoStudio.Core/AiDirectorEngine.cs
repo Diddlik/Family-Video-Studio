@@ -38,7 +38,21 @@ public static class AiDirectorEngine
     private sealed record AiSegmentDecision(
         bool Keep,
         string? Camera,
-        string Reason);
+        string Reason,
+        double? Score);
+
+    private sealed class DirectorGroup(List<CandidateSegment> pieces, double score)
+    {
+        public List<CandidateSegment> Pieces { get; } = pieces;
+        public int StartFrame => Pieces[0].StartFrame;
+        public int EndFrame => Pieces[^1].EndFrame;
+        public int Frames => Pieces.Sum(p => p.EndFrame - p.StartFrame);
+        public bool MustKeep => Pieces.Any(p => p.ProtectedMusic);
+        public double Score { get; } = score;
+
+        public bool AiKeep(Dictionary<int, AiSegmentDecision> decisions) =>
+            MustKeep || Pieces.Any(p => decisions.GetValueOrDefault(p.Id)?.Keep ?? (p.Highlight >= 0.45));
+    }
 
     public static async Task<AiDirectorResult> ApplyAsync(
         ProjectDocument project,
@@ -88,8 +102,9 @@ public static class AiDirectorEngine
                 b / (double)batchCount * 100.0, b, batchCount));
 
             var slice = candidates.Skip(b * batchSize).Take(batchSize).ToList();
-            var sysPrompt = BuildSystemPrompt(allowCutting, targetSec, totalFrames / (double)report.Fps);
-            var userMessage = BuildBatchPrompt(preset, camProfilesText, userPrompt, slice, report.Fps, report.StartFrame, allowCutting, targetSec);
+            var totalSec = totalFrames / (double)report.Fps;
+            var sysPrompt = BuildSystemPrompt(allowCutting, targetSec, totalSec);
+            var userMessage = BuildBatchPrompt(preset, camProfilesText, userPrompt, slice, report.Fps, report.StartFrame, allowCutting, targetSec, totalSec);
 
             var rawJson = await ollama.ChatJsonAsync(model, sysPrompt, userMessage, null, ct);
             if (!TryParseBatchDecisions(rawJson, decisions)) failedBatches++;
@@ -104,18 +119,30 @@ public static class AiDirectorEngine
         // 3. Apply validated decisions safely to draft (respecting coverage, music protection, and Master-Ton!).
         var keptSegments = new List<(CandidateSegment Seg, CameraOption? Cam, string Reason)>();
         string? lastRec = null;
-        bool Keeps(CandidateSegment seg) =>
-            !allowCutting || seg.ProtectedMusic || (decisions.GetValueOrDefault(seg.Id)?.Keep ?? (seg.Highlight >= 0.45));
         // Never cut into a piece of music: if the model keeps part of it, the whole piece stays (ticket 11).
         var musicUnits = SceneTrackEngine.MusicUnits(SceneTrackEngine.ScenesFor(project, analysis, catalog), report.Fps);
         int UnitOf(CandidateSegment seg) => musicUnits.FindIndex(u => u.Start <= seg.StartFrame && seg.StartFrame < u.End);
-        var keptUnits = candidates.Where(Keeps).Select(UnitOf).Where(u => u >= 0).ToHashSet();
+
+        HashSet<int> keptIds;
+        if (!allowCutting || !targetSec.HasValue)
+        {
+            bool Keeps(CandidateSegment seg) =>
+                !allowCutting || seg.ProtectedMusic || (decisions.GetValueOrDefault(seg.Id)?.Keep ?? (seg.Highlight >= 0.45));
+            var keptUnits = candidates.Where(Keeps).Select(UnitOf).Where(u => u >= 0).ToHashSet();
+            keptIds = candidates
+                .Where(seg => Keeps(seg) || keptUnits.Contains(UnitOf(seg)))
+                .Select(seg => seg.Id)
+                .ToHashSet();
+        }
+        else
+        {
+            keptIds = SelectWithGlobalBudget(candidates, decisions, musicUnits, report.StartFrame, report.EndFrame, report.Fps, targetSec.Value);
+        }
 
         foreach (var seg in candidates)
         {
             decisions.TryGetValue(seg.Id, out var dec);
-            var keep = Keeps(seg) || keptUnits.Contains(UnitOf(seg));
-            if (!keep) continue;
+            if (!keptIds.Contains(seg.Id)) continue;
 
             // Spoken scenes (poem, announcement): only cameras that see the speaker's face; switching between them is fine.
             var requested = dec?.Camera ?? (seg.AudioType == "speech" ? seg.VisionBestCamera : null);
@@ -346,11 +373,178 @@ public static class AiDirectorEngine
         return sb.ToString();
     }
 
+    private static HashSet<int> SelectWithGlobalBudget(
+        List<CandidateSegment> candidates,
+        Dictionary<int, AiSegmentDecision> decisions,
+        List<(int Start, int End)> musicUnits,
+        int startFrame,
+        int endFrame,
+        int fps,
+        double targetSec)
+    {
+        var totalFrames = Math.Max(1, endFrame - startFrame);
+        var targetFrames = Math.Clamp((int)Math.Round(targetSec * fps), fps, totalFrames);
+
+        int UnitOf(CandidateSegment seg) => musicUnits.FindIndex(u => u.Start <= seg.StartFrame && seg.StartFrame < u.End);
+        double PieceScore(CandidateSegment seg)
+        {
+            var bestVisual = seg.AvailableCameras.Count > 0 ? seg.AvailableCameras.Max(c => c.VisualScore) : 0.5;
+            if (decisions.TryGetValue(seg.Id, out var dec) && dec.Score is double s)
+                return 0.75 * s + 0.15 * seg.Highlight + 0.10 * bestVisual;
+            var fallbackKeep = decisions.GetValueOrDefault(seg.Id)?.Keep ?? (seg.Highlight >= 0.45);
+            return (fallbackKeep ? 0.70 : 0.25) + 0.20 * seg.Highlight + 0.10 * bestVisual;
+        }
+
+        var groups = candidates
+            .Select((seg, idx) =>
+            {
+                var unit = UnitOf(seg);
+                return (Seg: seg, Key: unit >= 0 ? $"music-{unit}" : $"piece-{idx}");
+            })
+            .GroupBy(x => x.Key)
+            .Select(g =>
+            {
+                var pieces = g.Select(x => x.Seg).ToList();
+                var frames = Math.Max(1, pieces.Sum(p => p.EndFrame - p.StartFrame));
+                var weightedScore = pieces.Sum(p => PieceScore(p) * (p.EndFrame - p.StartFrame)) / frames;
+                return new DirectorGroup(pieces, weightedScore);
+            })
+            .ToList();
+
+        if (groups.Count == 0)
+            return [];
+
+        var avgGroupFrames = groups.Average(g => g.Frames);
+        var margin = Math.Max((int)Math.Round(targetFrames * 0.15), (int)Math.Round(avgGroupFrames));
+        var aiKept = groups.Where(g => g.AiKeep(decisions)).ToList();
+        var aiFrames = aiKept.Sum(g => g.Frames);
+
+        HashSet<DirectorGroup> selected;
+        if (aiFrames >= targetFrames - margin && aiFrames <= targetFrames + margin)
+        {
+            selected = aiKept.ToHashSet();
+        }
+        else if (aiFrames > targetFrames + margin)
+        {
+            selected = groups.Where(g => g.MustKeep).ToHashSet();
+            var accumulated = selected.Sum(g => g.Frames);
+            var pool = aiKept.Where(g => !g.MustKeep).ToList();
+            if (pool.Count > 0 && accumulated < targetFrames)
+            {
+                var bucketCount = Math.Min(
+                    Math.Clamp((int)Math.Ceiling(Math.Max(1, targetFrames - accumulated) / Math.Max(1.0, avgGroupFrames)), 1, 24),
+                    pool.Count);
+                var bucketWidth = Math.Max(1.0, totalFrames / (double)bucketCount);
+                var buckets = Enumerable.Range(0, bucketCount).Select(_ => new List<DirectorGroup>()).ToArray();
+                foreach (var g in pool)
+                {
+                    var mid = (g.StartFrame + g.EndFrame) / 2.0;
+                    var idx = Math.Clamp((int)((mid - startFrame) / bucketWidth), 0, bucketCount - 1);
+                    buckets[idx].Add(g);
+                }
+                foreach (var bucket in buckets)
+                    bucket.Sort((a, b) => b.Score.CompareTo(a.Score));
+
+                var round = 0;
+                bool addedAny;
+                do
+                {
+                    addedAny = false;
+                    for (var b = 0; b < bucketCount && accumulated < targetFrames; b++)
+                    {
+                        if (round >= buckets[b].Count) continue;
+                        var candidate = buckets[b][round];
+                        if (selected.Contains(candidate)) continue;
+                        if (selected.Count > 0 && accumulated > 0
+                            && accumulated + candidate.Frames > targetFrames
+                            && (accumulated + candidate.Frames - targetFrames) > (targetFrames - accumulated)
+                            && accumulated >= targetFrames - margin)
+                        {
+                            continue;
+                        }
+                        if (selected.Add(candidate))
+                        {
+                            accumulated += candidate.Frames;
+                            addedAny = true;
+                        }
+                    }
+                    round++;
+                } while (accumulated < targetFrames && addedAny);
+            }
+        }
+        else
+        {
+            selected = aiKept.ToHashSet();
+            var accumulated = aiFrames;
+            var extraPool = groups.Where(g => !selected.Contains(g)).ToList();
+            if (extraPool.Count > 0 && accumulated < targetFrames)
+            {
+                var bucketCount = Math.Min(
+                    Math.Clamp((int)Math.Ceiling(Math.Max(1, targetFrames) / Math.Max(1.0, avgGroupFrames)), 1, 24),
+                    groups.Count);
+                var bucketWidth = Math.Max(1.0, totalFrames / (double)bucketCount);
+                int BucketIndex(DirectorGroup g) =>
+                    Math.Clamp((int)(((g.StartFrame + g.EndFrame) / 2.0 - startFrame) / bucketWidth), 0, bucketCount - 1);
+
+                var buckets = Enumerable.Range(0, bucketCount).Select(_ => new List<DirectorGroup>()).ToArray();
+                var selectedFramesByBucket = new int[bucketCount];
+                foreach (var g in selected)
+                    selectedFramesByBucket[BucketIndex(g)] += g.Frames;
+                foreach (var g in extraPool)
+                    buckets[BucketIndex(g)].Add(g);
+                foreach (var bucket in buckets)
+                    bucket.Sort((a, b) => b.Score.CompareTo(a.Score));
+
+                var bucketOrder = Enumerable.Range(0, bucketCount)
+                    .OrderBy(b => selectedFramesByBucket[b])
+                    .ThenBy(b => b)
+                    .ToArray();
+
+                var round = 0;
+                bool addedAny;
+                do
+                {
+                    addedAny = false;
+                    foreach (var b in bucketOrder)
+                    {
+                        if (accumulated >= targetFrames) break;
+                        if (round >= buckets[b].Count) continue;
+                        var candidate = buckets[b][round];
+                        if (selected.Contains(candidate)) continue;
+                        if (selected.Count > 0 && accumulated > 0
+                            && accumulated + candidate.Frames > targetFrames
+                            && (accumulated + candidate.Frames - targetFrames) > (targetFrames - accumulated)
+                            && accumulated >= targetFrames - margin)
+                        {
+                            continue;
+                        }
+                        if (selected.Add(candidate))
+                        {
+                            accumulated += candidate.Frames;
+                            selectedFramesByBucket[b] += candidate.Frames;
+                            addedAny = true;
+                        }
+                    }
+                    round++;
+                } while (accumulated < targetFrames && addedAny);
+            }
+        }
+
+        if (selected.Count == 0)
+            selected.Add(groups.OrderByDescending(g => g.Score).First());
+
+        return selected.SelectMany(g => g.Pieces).Select(p => p.Id).ToHashSet();
+    }
+
     private static string BuildSystemPrompt(bool allowCutting, double? targetSec, double totalSec)
     {
         var cutRule = allowCutting
-            ? $"Du darfst Segmente auf keep=false setzen, um die Gesamtdauer Richtung Zielzeit ({(targetSec.HasValue ? FormatDuration(targetSec.Value) : "kompakt")} von {FormatDuration(totalSec)}) zu kürzen. Segmente mit protected_music=true MÜSSEN immer keep=true bleiben!"
+            ? $"Du darfst Segmente auf keep=false setzen, um die Gesamtdauer Richtung Zielzeit ({(targetSec.HasValue ? FormatDuration(targetSec.Value) : "kompakt")} von {FormatDuration(totalSec)}) zu kürzen. Bewerte jedes Segment zusätzlich mit 'score' (0.0–1.0) nach Relevanz für den Regiewunsch und Bild-/Highlight-Stärke. Segmente mit protected_music=true MÜSSEN immer keep=true bleiben!"
             : "Behalte ALLE Segmente (keep=true) und wähle für jedes Segment die inhaltlich und filmisch passendste verfügbare Kamera gemäß dem Regiewunsch.";
+
+        var jsonFormat = allowCutting
+            ? "{\"decisions\":[{\"id\":0,\"keep\":true,\"score\":0.85,\"camera\":\"V1\",\"reason\":\"kurzer Grund max 8 Wörter\"}]}"
+            : "{\"decisions\":[{\"id\":0,\"keep\":true,\"camera\":\"V1\",\"reason\":\"kurzer Grund max 8 Wörter\"}]}";
 
         return
             "Du bist ein erfahrener Film-Regisseur und Cutter. " +
@@ -359,7 +553,7 @@ public static class AiDirectorEngine
             "Vermeide unnötige Hektik, folge dem Regiewunsch des Benutzers präzise und achte auf Bildqualität (q=0.0..1.0). " +
             "face (0..1) misst pro Kamera, wie gut gerade ein Gesicht frontal zu sehen ist. Bei audio=speech (Gedicht, Rede, Ansage) wähle eine Kamera mit hohem face-Wert; zwischen mehreren solchen Kameras darf gewechselt werden, nie auf eine Kamera ohne Gesicht. " +
             "Antworte ausschließlich als JSON-Objekt im Format: " +
-            "{\"decisions\":[{\"id\":0,\"keep\":true,\"camera\":\"V1\",\"reason\":\"kurzer Grund max 8 Wörter\"}]}";
+            jsonFormat;
     }
 
     private static string BuildBatchPrompt(
@@ -370,12 +564,18 @@ public static class AiDirectorEngine
         int fps,
         int originFrame,
         bool allowCutting,
-        double? targetSec)
+        double? targetSec,
+        double totalSec)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"Preset: {preset.Name} ({preset.Description})");
         if (allowCutting && targetSec.HasValue)
-            sb.AppendLine($"Gewünschte Zielzeit gesamt: ca. {FormatDuration(targetSec.Value)}");
+        {
+            var batchSec = slice.Sum(s => (s.EndFrame - s.StartFrame) / (double)fps);
+            var batchTargetSec = batchSec * Math.Clamp(targetSec.Value / Math.Max(1.0, totalSec), 0.01, 1.0);
+            sb.AppendLine($"Gewünschte Zielzeit gesamt: ca. {FormatDuration(targetSec.Value)} von {FormatDuration(totalSec)}.");
+            sb.AppendLine($"Richtwert für diesen Abschnitt ({FormatDuration(batchSec)}): grob ca. {FormatDuration(batchTargetSec)} behalten (bei besonders starken/schwachen Stellen abweichen und jedes Segment mit score 0.0–1.0 bewerten).");
+        }
         sb.AppendLine();
         sb.AppendLine("Kameras:");
         sb.Append(camProfiles);
@@ -428,7 +628,10 @@ public static class AiDirectorEngine
             var keep = !item.TryGetProperty("keep", out var kEl) || kEl.ValueKind != JsonValueKind.False;
             var cam = item.TryGetProperty("camera", out var cEl) ? cEl.GetString() : null;
             var reason = item.TryGetProperty("reason", out var rEl) ? (rEl.GetString() ?? "") : "";
-            target[id] = new AiSegmentDecision(keep, cam, reason);
+            double? score = item.TryGetProperty("score", out var sEl) && sEl.ValueKind == JsonValueKind.Number
+                ? Math.Clamp(sEl.GetDouble(), 0.0, 1.0)
+                : null;
+            target[id] = new AiSegmentDecision(keep, cam, reason, score);
         }
     }
 
