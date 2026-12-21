@@ -204,8 +204,8 @@ public partial class ExportDialog : Window
             hints.Add($"Größer als die beste Aufnahme ({o.Width} × {o.Height}): die Datei wird größer, aber nicht schärfer.");
         if (s.OutputPath is { } p && File.Exists(p))
             hints.Add("Diese Datei gibt es schon, sie wird überschrieben.");
-        if (s.Hardware is not null && s.Speed == ExportSpeed.Best && s.VideoBitrateKbps is null)
-            hints.Add("Die Grafikkarte ist schneller, der Prozessor liefert bei gleicher Größe etwas mehr Qualität.");
+        if (s.Hardware is not null)
+            hints.Add("Die Grafikkarte exportiert deutlich schneller, macht die Datei bei gleicher Bildqualität aber etwas größer. Wähle „Prozessor“, wenn dir eine möglichst kleine Datei oder maximale Schärfe wichtiger ist als die Zeit (z. B. zum Verschicken oder Archivieren).");
         HintText.Text = string.Join("\n", hints);
         HintText.IsVisible = hints.Count > 0;
     }

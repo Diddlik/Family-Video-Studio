@@ -94,7 +94,8 @@ public sealed class TitleTests
         t.SetStateAt(2000, new TitleState(0.9, 0.4, 1, 1, 0), addKeyframe: true);
         t.SetStateAt(500, new TitleState(0.1, 0.4, 1, 1, 0), addKeyframe: true);
         t.SetStateAt(2000, new TitleState(0.8, 0.4, 1, 1, 0), addKeyframe: true); // same time: replaced
-        Assert.Equal([500, 2000], t.Keyframes!.Select(k => k.OffsetMs));
+        Assert.NotNull(t.Keyframes);
+        Assert.Equal([500, 2000], t.Keyframes.Select(k => k.OffsetMs));
         Assert.Equal(0.8, t.Keyframes[1].X);
     }
 
