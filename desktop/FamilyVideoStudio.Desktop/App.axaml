@@ -2,42 +2,20 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="FamilyVideoStudio.Desktop.App"
              RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://FamilyVideoStudio.Desktop/Theme/Tokens.axaml" />
+        <ResourceInclude Source="avares://FamilyVideoStudio.Desktop/Theme/Icons.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
   <Application.Styles>
-    <FluentTheme />
-    <Style Selector="Window">
-      <Setter Property="Background" Value="#0E1116" />
-      <Setter Property="Foreground" Value="#E6EDF3" />
-      <Setter Property="FontFamily" Value="Inter, Segoe UI" />
-    </Style>
-    <Style Selector="Button">
-      <Setter Property="Background" Value="#1E252F" />
-      <Setter Property="Foreground" Value="#E6EDF3" />
-      <Setter Property="BorderBrush" Value="#323C4A" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="Padding" Value="10,6" />
-    </Style>
-    <Style Selector="Button:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#293240" />
-    </Style>
-    <Style Selector="Button.accent">
-      <Setter Property="Background" Value="#237466" />
-      <Setter Property="BorderBrush" Value="#2EA08A" />
-      <Setter Property="Foreground" Value="#FFFFFF" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <Style Selector="Button.accent:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#2A8B7A" />
-    </Style>
-    <Style Selector="Button.danger">
-      <Setter Property="Background" Value="#6D2520" />
-      <Setter Property="BorderBrush" Value="#B94138" />
-      <Setter Property="Foreground" Value="#FFFFFF" />
-    </Style>
-    <Style Selector="Button.active-toggle">
-      <Setter Property="Background" Value="#237466" />
-      <Setter Property="BorderBrush" Value="#3CC0A7" />
-      <Setter Property="Foreground" Value="#FFFFFF" />
-    </Style>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#5FD6BC" RegionColor="#101214" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://FamilyVideoStudio.Desktop/Theme/Studio.axaml" />
   </Application.Styles>
 </Application>

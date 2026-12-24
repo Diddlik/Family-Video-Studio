@@ -60,7 +60,7 @@ public partial class AiSetupDialog : Window
         if (_serverRunning)
         {
             OllamaStatusTitle.Text = "✓ Ollama läuft lokal (127.0.0.1:11434)";
-            OllamaStatusTitle.Foreground = new SolidColorBrush(Color.Parse("#6EE7B7"));
+            OllamaStatusTitle.Foreground = new SolidColorBrush(Color.Parse("#5FD6BC"));
             OllamaStatusDetail.Text = _installedModels.Count > 0
                 ? $"{_installedModels.Count} lokale(s) Modell(e) verfügbar. Wähle unten ein Modell oder lade ein weiteres herunter."
                 : "Noch kein Modell installiert. Lade unten mit einem Klick ein empfohlenes Vision-Modell herunter.";
@@ -68,7 +68,7 @@ public partial class AiSetupDialog : Window
         else if (_ollamaExe is not null)
         {
             OllamaStatusTitle.Text = "● Ollama ist installiert, aber der Dienst läuft noch nicht";
-            OllamaStatusTitle.Foreground = new SolidColorBrush(Color.Parse("#F2B84B"));
+            OllamaStatusTitle.Foreground = new SolidColorBrush(Color.Parse("#FFC266"));
             OllamaStatusDetail.Text = $"Gefunden unter: {_ollamaExe}";
         }
         else
@@ -109,19 +109,19 @@ public partial class AiSetupDialog : Window
             });
             if (rec.IsRecommended)
             {
-                titleRow.Children.Add(MakePill("Empfohlen", "#237466", Colors.White));
+                titleRow.Children.Add(MakePill("Empfohlen", "#1F5A4E", Colors.White));
             }
             if (isInstalled)
             {
-                titleRow.Children.Add(MakePill("✓ Installiert", "#1D4D3E", Color.Parse("#9EE0D2")));
+                titleRow.Children.Add(MakePill("✓ Installiert", "#1F5A4E", Color.Parse("#5FD6BC")));
             }
-            titleRow.Children.Add(MakePill($"{rec.SizeHint} · {rec.VramHint}", "#232B36", Color.Parse("#B8C4D0")));
+            titleRow.Children.Add(MakePill($"{rec.SizeHint} · {rec.VramHint}", "#262B30", Color.Parse("#E8EBEA")));
 
             var desc = new TextBlock
             {
                 Text = rec.Description,
                 FontSize = 12,
-                Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")),
+                Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                 TextWrapping = TextWrapping.Wrap,
             };
 
@@ -163,8 +163,8 @@ public partial class AiSetupDialog : Window
 
             ModelsListPanel.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#19202A")),
-                BorderBrush = new SolidColorBrush(Color.Parse(rec.IsRecommended ? "#2EA08A" : "#27313F")),
+                Background = new SolidColorBrush(Color.Parse("#22262A")),
+                BorderBrush = new SolidColorBrush(Color.Parse(rec.IsRecommended ? "#5FD6BC" : "#2A2F34")),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(12, 10),

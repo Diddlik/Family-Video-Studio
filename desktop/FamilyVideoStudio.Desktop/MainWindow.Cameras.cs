@@ -181,7 +181,7 @@ public partial class MainWindow
         {
             var inspect = new MenuItem
             {
-                Header = "🔍 Warum entfernt? / Clips daraus wählen …",
+                Header = "Warum entfernt? Clips daraus wählen …",
             };
             inspect.Click += (_, _) => _ = OpenCutInspectorAsync(cut.StartFrame, cut.EndFrame);
             items.Add(inspect);
@@ -198,7 +198,7 @@ public partial class MainWindow
         {
             var removeClip = new MenuItem
             {
-                Header = $"✂ Diesen Clip entfernen ({TimeFormat.SecondsSpan(activeShot.Start, activeShot.End, _project.Synchronization.Fps)})",
+                Header = $"Diesen Clip entfernen ({TimeFormat.SecondsSpan(activeShot.Start, activeShot.End, _project.Synchronization.Fps)})",
             };
             removeClip.Click += (_, _) => RemoveRange(activeShot.Start, activeShot.End, "Clip aus dem Schnitt entfernt.");
             items.Add(removeClip);
@@ -207,14 +207,14 @@ public partial class MainWindow
         {
             var removeSel = new MenuItem
             {
-                Header = $"✂ Ausgewählten Bereich entfernen ({TimeFormat.SecondsSpan(selectedRange.Start, selectedRange.End, _project.Synchronization.Fps)})",
+                Header = $"Ausgewählten Bereich entfernen ({TimeFormat.SecondsSpan(selectedRange.Start, selectedRange.End, _project.Synchronization.Fps)})",
             };
             removeSel.Click += (_, _) => OnCutSelectionClick(this, new RoutedEventArgs());
             items.Add(removeSel);
 
             var inspectSel = new MenuItem
             {
-                Header = $"🔍 Ausgewählten Bereich prüfen ({TimeFormat.SecondsSpan(selectedRange.Start, selectedRange.End, _project.Synchronization.Fps)}) …",
+                Header = $"Ausgewählten Bereich prüfen ({TimeFormat.SecondsSpan(selectedRange.Start, selectedRange.End, _project.Synchronization.Fps)}) …",
             };
             inspectSel.Click += (_, _) => _ = OpenCutInspectorAsync(selectedRange.Start, selectedRange.End);
             items.Add(inspectSel);
@@ -262,12 +262,12 @@ public partial class MainWindow
             MulticamBorder.IsVisible = false;
             return;
         }
-        MulticamBorder.IsVisible = _project.Recordings.Count > 0;
+        MulticamBorder.IsVisible = _project.Recordings.Count > 1; // one camera: nothing to switch
         for (var i = 0; i < _project.Recordings.Count; i++)
         {
             var rec = _project.Recordings[i];
             var image = new Image { Width = 160, Height = 90, Stretch = Stretch.Uniform };
-            var note = new TextBlock { FontSize = 10.5, Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 160 };
+            var note = new TextBlock { FontSize = 10.5, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 160 };
             var label = new TextBlock
             {
                 Text = i < 9 ? $"{i + 1} · {rec.Name}" : rec.Name,
@@ -280,7 +280,7 @@ public partial class MainWindow
                 Content = new StackPanel
                 {
                     Spacing = 2,
-                    Children = { new Border { Background = new SolidColorBrush(Color.Parse("#07090C")), Child = image }, label, note },
+                    Children = { new Border { Background = new SolidColorBrush(Color.Parse("#000000")), Child = image }, label, note },
                 },
             };
             var recordingId = rec.Id;
@@ -326,7 +326,7 @@ public partial class MainWindow
             var active = recordingId == current;
             button.IsEnabled = problem is null && !_busy;
             button.Opacity = problem is null ? 1.0 : 0.45;
-            button.BorderBrush = new SolidColorBrush(Color.Parse(active ? "#5CE6F5" : "#2B3543"));
+            button.BorderBrush = new SolidColorBrush(Color.Parse(active ? "#FFC266" : "#2A2F34"));
             button.BorderThickness = new Thickness(active ? 2 : 1);
             note.Text = active ? "aktiv" : problem is null ? "Klick tauscht" : "nicht verfügbar";
             ToolTip.SetTip(button, problem);

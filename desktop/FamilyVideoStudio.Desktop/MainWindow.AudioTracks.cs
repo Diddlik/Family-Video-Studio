@@ -29,13 +29,13 @@ public partial class MainWindow
         };
         var rows = new StackPanel { Spacing = 8 };
         var add = new Button { Content = "Tonspur hinzufügen …" };
-        var error = new TextBlock { Foreground = new SolidColorBrush(Color.Parse("#E57373")), TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var error = new TextBlock { Foreground = new SolidColorBrush(Color.Parse("#F28B82")), TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
         void Rebuild()
         {
             rows.Children.Clear();
             if (tracks.Count == 0)
-                rows.Children.Add(new TextBlock { Text = "Noch keine Tonspur.", Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")) });
+                rows.Children.Add(new TextBlock { Text = "Noch keine Tonspur.", Foreground = new SolidColorBrush(Color.Parse("#98A1A3")) });
             for (var i = 0; i < tracks.Count; i++)
                 rows.Children.Add(TrackRow(tracks[i], i));
             add.IsEnabled = tracks.Count < AudioTrackPlanner.MaxTracks;
@@ -127,7 +127,7 @@ public partial class MainWindow
                            "zum Master-Ton. Eine Spur beginnt an einer Stelle im Konzert und läuft durch Kürzungen hindurch; ist der Film vorher " +
                            "zu Ende, wird sie ausgeblendet. Zu hören in der Vorschau mit Kürzungen und im Export.\n" +
                            "Synchronen Ton (Rekorder, Mikrofon) legst du als eigene Aufnahme an; er wird automatisch ausgerichtet und kann Master-Ton sein.",
-                    TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")),
+                    TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                 },
                 rows,
                 add,

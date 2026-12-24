@@ -36,78 +36,75 @@ public sealed class TimelineControl : Control
 
     // ---- Cached drawing resources (immutable, shared by all renders) ----
 
-    private static readonly ImmutableSolidColorBrush BackgroundBrush = Solid("#0E1217");
-    private static readonly ImmutableSolidColorBrush HeaderBrush = Solid("#131820");
-    private static readonly ImmutableSolidColorBrush RulerBrush = Solid("#151B23");
-    private static readonly ImmutableSolidColorBrush ProgramRowBrush = Solid("#12171E");
-    private static readonly ImmutableSolidColorBrush VideoRowBrush = Solid("#11161D");
-    private static readonly ImmutableSolidColorBrush AudioRowBrush = Solid("#10171A");
+    private static readonly ImmutableSolidColorBrush BackgroundBrush = Solid("#101214");
+    private static readonly ImmutableSolidColorBrush HeaderBrush = Solid("#15181A");
+    private static readonly ImmutableSolidColorBrush RulerBrush = Solid("#101214");
+    private static readonly ImmutableSolidColorBrush ProgramRowBrush = Solid("#101214");
+    private static readonly ImmutableSolidColorBrush VideoRowBrush = Solid("#101214");
+    private static readonly ImmutableSolidColorBrush AudioRowBrush = Solid("#101214");
     private static readonly ImmutableSolidColorBrush GapClipBrush = Solid("#2A2E35");
-    private static readonly ImmutableSolidColorBrush AudioClipBrush = Solid("#1A4F3F");
+    private static readonly ImmutableSolidColorBrush AudioClipBrush = Solid("#1B322D");
     private static readonly ImmutableSolidColorBrush AudioMissingBrush = Solid("#8C4324");
     private static readonly ImmutableSolidColorBrush MusicMutedBrush = Solid("#2A3138");
-    private static readonly ImmutableSolidColorBrush CutFillBrush = new ImmutableSolidColorBrush(Color.FromArgb(185, 22, 13, 14));
-    private static readonly ImmutableSolidColorBrush BadgeBrush = new ImmutableSolidColorBrush(Color.FromArgb(210, 14, 18, 23));
-    private static readonly ImmutableSolidColorBrush RestoreButtonBrush = Solid("#2F6FEB");
+    private static readonly ImmutableSolidColorBrush CutFillBrush = new ImmutableSolidColorBrush(Color.FromArgb(214, 0x10, 0x12, 0x14));
+    private static readonly ImmutableSolidColorBrush RestoreButtonBrush = Solid("#1F5A4E");
     private static readonly ImmutableSolidColorBrush HatchFillBrush = new ImmutableSolidColorBrush(Color.FromArgb(45, 0xE0, 0xA0, 0x30));
     private static readonly ImmutableSolidColorBrush GhostBrush = new ImmutableSolidColorBrush(Color.FromArgb(110, 224, 82, 70));
-    private static readonly ImmutableSolidColorBrush SelectionBrush = new ImmutableSolidColorBrush(Color.FromArgb(80, 64, 200, 214));
-    private static readonly ImmutableSolidColorBrush HandleBrush = Solid("#F2B84B");
-    private static readonly ImmutableSolidColorBrush HandleHoverBrush = Solid("#FFD98A");
-    private static readonly ImmutableSolidColorBrush PlayheadBrush = Solid("#FF5247");
+    private static readonly ImmutableSolidColorBrush SelectionBrush = new ImmutableSolidColorBrush(Color.FromArgb(66, 0xFF, 0xC2, 0x66));
+    private static readonly ImmutableSolidColorBrush HandleBrush = Solid("#C5CCCB");
+    private static readonly ImmutableSolidColorBrush HandleHoverBrush = Solid("#FFFFFF");
+    private static readonly ImmutableSolidColorBrush PlayheadBrush = Solid("#FFFFFF");
     private static readonly ImmutableSolidColorBrush SnapBrush = Solid("#FFE45C");
     private static readonly ImmutableSolidColorBrush SceneMarkBrush = Solid("#7FB2FF");
     private static readonly ImmutableSolidColorBrush WhiteBrush = Solid("#FFFFFF");
-    private static readonly ImmutableSolidColorBrush TextMutedBrush = Solid("#8B949E");
-    private static readonly ImmutableSolidColorBrush TextRulerBrush = Solid("#9AA6B2");
-    private static readonly ImmutableSolidColorBrush TextHeaderBrush = Solid("#D0D7DE");
-    private static readonly ImmutableSolidColorBrush TextSourceBrush = Solid("#B8C4D0");
-    private static readonly ImmutableSolidColorBrush TextCutBrush = Solid("#FFBCB6");
+    private static readonly ImmutableSolidColorBrush TextMutedBrush = Solid("#98A1A3");
+    private static readonly ImmutableSolidColorBrush TextRulerBrush = Solid("#98A1A3");
+    private static readonly ImmutableSolidColorBrush TextHeaderBrush = Solid("#E8EBEA");
+    private static readonly ImmutableSolidColorBrush TextSourceBrush = Solid("#E8EBEA");
     private static readonly ImmutableSolidColorBrush TextSectionBrush = Solid("#0B0E13");
-    private static readonly ImmutableSolidColorBrush TextLabelBrush = Solid("#7F8C9A");
-    private static readonly ImmutableSolidColorBrush AccentProgramBrush = Solid("#2EA08A");
-    private static readonly ImmutableSolidColorBrush AccentAudioBrush = Solid("#2DA47A");
-    private static readonly ImmutableSolidColorBrush AccentTitleBrush = Solid("#C084FC");
+    private static readonly ImmutableSolidColorBrush TextLabelBrush = Solid("#98A1A3");
+    private static readonly ImmutableSolidColorBrush AccentProgramBrush = Solid("#1F5A4E");
+    private static readonly ImmutableSolidColorBrush AccentAudioBrush = Solid("#1F5A4E");
+    private static readonly ImmutableSolidColorBrush AccentTitleBrush = Solid("#57457A");
     private static readonly IBrush TransitionBrush = new ImmutableSolidColorBrush(Color.FromArgb(150, 255, 255, 255));
     private static readonly IBrush TransitionExceptionBrush = new ImmutableSolidColorBrush(Color.FromArgb(190, 0xFB, 0xBF, 0x24));
     private static readonly IPen TransitionPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(200, 20, 24, 32)), 1);
     private List<PlannedTransition> _transitions = [];
-    private static readonly ImmutableSolidColorBrush TitleRowBrush = Solid("#14111C");
-    private static readonly ImmutableSolidColorBrush SceneRowBrush = Solid("#10151C");
-    private static readonly IPen SceneEdgePen = new ImmutablePen(Solid("#E6EDF3"), 2);
+    private static readonly ImmutableSolidColorBrush TitleRowBrush = Solid("#101214");
+    private static readonly ImmutableSolidColorBrush SceneRowBrush = Solid("#101214");
+    private static readonly IPen SceneEdgePen = new ImmutablePen(Solid("#E8EBEA"), 2);
     private IReadOnlyList<SceneSpan> _scenes = [];
     private double _sceneTop;
     private int _sceneDragIndex = -1;
     private int _scenePreviewFrame;
-    private static readonly ImmutableSolidColorBrush TitleClipBrush = Solid("#6D3FA8");
+    private static readonly ImmutableSolidColorBrush TitleClipBrush = Solid("#57457A");
     private static readonly ImmutableSolidColorBrush TitleHiddenBrush = new ImmutableSolidColorBrush(Color.FromArgb(90, 0x6D, 0x3F, 0xA8));
     private static readonly IPen TitleSelectedPen = new ImmutablePen(Solid("#F5E1FF"), 2);
 
-    private static readonly IPen SeparatorPen = new ImmutablePen(Solid("#2B333E"), 1);
-    private static readonly IPen RowLinePen = new ImmutablePen(Solid("#1F2630"), 1);
-    private static readonly IPen TickPen = new ImmutablePen(Solid("#36404D"), 1);
-    private static readonly IPen FrameTickPen = new ImmutablePen(Solid("#2A323C"), 1);
+    private static readonly IPen SeparatorPen = new ImmutablePen(Solid("#2A2F34"), 1);
+    private static readonly IPen RowLinePen = new ImmutablePen(Solid("#2A2F34"), 1);
+    private static readonly IPen TickPen = new ImmutablePen(Solid("#353B41"), 1);
+    private static readonly IPen FrameTickPen = new ImmutablePen(Solid("#2A2F34"), 1);
     private static readonly IPen ClipBorderPen = new ImmutablePen(Solid("#0B0E13"), 1);
     private static readonly IPen ActiveClipPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(225, 255, 255, 255)), 1.3);
-    private static readonly IPen UncertainHeaderPen = new ImmutablePen(Solid("#E0A030"), 1.5);
+    private static readonly IPen UncertainHeaderPen = new ImmutablePen(Solid("#FFC266"), 1.5);
     private static readonly IPen HatchPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(170, 0xE0, 0xA0, 0x30)), 1.2);
-    private static readonly IPen CutStripePen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(135, 224, 82, 70)), 1.5);
     private static readonly IPen CutHoverPen = new ImmutablePen(Solid("#FF8A80"), 1.5);
-    private static readonly IPen SeamHoverPen = new ImmutablePen(Solid("#5CE6F5"), 2.0);
-    private static readonly IPen SeamDragPen = new ImmutablePen(Solid("#5CE6F5"), 2.5);
-    private static readonly IPen SelectionPen = new ImmutablePen(Solid("#5CE6F5"), 2);
+    private static readonly IPen SeamHoverPen = new ImmutablePen(Solid("#FFC266"), 2.0);
+    private static readonly IPen SeamDragPen = new ImmutablePen(Solid("#FFC266"), 2.5);
+    private static readonly IPen SelectionPen = new ImmutablePen(Solid("#FFC266"), 2);
     private static readonly IPen HandleBorderPen = new ImmutablePen(Solid("#10141A"), 1);
     private static readonly IPen HandleGripPen = new ImmutablePen(Solid("#181D24"), 2);
     private static readonly IPen PlayheadPen = new ImmutablePen(PlayheadBrush, 2);
     private static readonly IPen SnapPen = new ImmutablePen(SnapBrush, 1.5, new ImmutableDashStyle([3, 3], 0));
-    private static readonly IPen WavePen = new ImmutablePen(Solid("#5FE0B0"), 1.4);
+    private static readonly IPen WavePen = new ImmutablePen(Solid("#5FD6BC"), 1.4);
     private static readonly IPen SceneMarkPen = new ImmutablePen(SceneMarkBrush, 1.5);
 
     private static readonly Color[] RecordingPalette =
     [
-        Color.Parse("#2B7A6E"),
-        Color.Parse("#366294"),
-        Color.Parse("#9A632C"),
+        Color.Parse("#3B7396"),
+        Color.Parse("#8F6A1E"),
+        Color.Parse("#A0553A"),
         Color.Parse("#744482"),
         Color.Parse("#4B7B3A"),
         Color.Parse("#8E4250"),
@@ -126,11 +123,11 @@ public sealed class TimelineControl : Control
     /// <summary>Section kinds with label and colour; also used for the legend below the timeline.</summary>
     public static readonly IReadOnlyList<(string Kind, string Label, Color Color)> SectionLegend =
     [
-        ("music", "Musik", Color.Parse("#2DA47A")),
-        ("announcement", "Ansage", Color.Parse("#4C8DFF")),
-        ("applause", "Applaus", Color.Parse("#F08A3C")),
-        ("break", "Pause", Color.Parse("#B57BE0")),
-        ("protected", "Unmarkiert", Color.Parse("#4A5563")),
+        ("music", "Musik", Color.Parse("#8FC7B5")),
+        ("announcement", "Ansage", Color.Parse("#A5C9DC")),
+        ("applause", "Applaus", Color.Parse("#F0CF8C")),
+        ("break", "Pause", Color.Parse("#8D9598")),
+        ("protected", "Unmarkiert", Color.Parse("#C4C9B0")),
     ];
 
     private static readonly Dictionary<string, (string Label, IBrush Brush)> SectionStyles = SectionLegend
@@ -166,8 +163,7 @@ public sealed class TimelineControl : Control
         }
     }
 
-    private static readonly IBrush CutOriginalFillBrush = new ImmutableSolidColorBrush(Color.FromArgb(20, 218, 66, 66));
-    private static readonly IPen CutOriginalBorderPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(110, 218, 66, 66)), 1);
+    private static readonly IBrush CutOriginalFillBrush = new ImmutableSolidColorBrush(Color.FromArgb(168, 0x10, 0x12, 0x14));
     private readonly Dictionary<string, int> _recordingIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> _uncertainText = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<FrameSpan>> _uncertainSpans = new(StringComparer.Ordinal);
@@ -188,6 +184,7 @@ public sealed class TimelineControl : Control
     private int _dragAnchorFrame;
     private int _dragPreviewFrame;
     private int _dragCutIndex = -1;
+    private int _dragOriginFrame;
     private double _pointerDownX;
     private IReadOnlyList<SnapTarget> _snapTargets = [];
     private SnapTarget? _activeSnap;
@@ -275,10 +272,31 @@ public sealed class TimelineControl : Control
 
     public double MaxZoom => _view.MaxZoom;
     public bool IsFrameLevel => _view.IsFrameLevel;
-    public double VisibleStartFrame => _view.VisibleStartFrame;
+    /// <summary>Left edge of the view, on the same scale as <see cref="ProjectStartFrame"/> and <see cref="ProjectEndFrame"/>.</summary>
+    public double VisibleStartFrame => _view.OffsetFrame;
     public double VisibleFrames => _view.VisibleFrames;
-    public int ProjectStartFrame => _view.StartFrame;
-    public int ProjectEndFrame => _view.EndFrame;
+    public int ProjectStartFrame => _view.ViewStart;
+    public int ProjectEndFrame => _view.ViewEnd;
+
+    private bool _filmView;
+
+    /// <summary>True shows only the film: removed ranges take no room. False shows the whole concert.</summary>
+    public bool FilmView
+    {
+        get => _filmView;
+        set
+        {
+            if (_filmView == value) return;
+            _filmView = value;
+            UpdateFilmMap();
+            OnViewportMoved();
+        }
+    }
+
+    private void UpdateFilmMap() =>
+        _view.SetMap(_filmView && _project?.Synchronization is { } sync && _project.Draft is { } draft
+            ? FilmTimeMap.Create(draft.Cuts, sync.StartFrame, sync.EndFrame)
+            : null);
 
     /// <summary>The light layer that only draws the playhead; it is redrawn on every playhead move.</summary>
     public Control PlayheadLayer => _playheadLayer;
@@ -303,6 +321,7 @@ public sealed class TimelineControl : Control
         if (project?.Synchronization is { } sync && project.Draft is { } draft)
         {
             _view.Resize(sync.StartFrame, sync.EndFrame, TrackWidth(Bounds.Width));
+            UpdateFilmMap();
             for (var i = 0; i < project.Recordings.Count; i++)
             {
                 var id = project.Recordings[i].Id;
@@ -356,8 +375,6 @@ public sealed class TimelineControl : Control
         {
             _selectionStart = null;
             _selectionEnd = null;
-            _uncutVideo = [];
-            _uncutAudio = [];
         }
         SelectionChanged?.Invoke(_selectionStart, _selectionEnd);
         InvalidateTracks();
@@ -671,7 +688,7 @@ public sealed class TimelineControl : Control
 
         // 5. Removed ranges across all tracks
         var (cFirst, cEnd) = VisibleIndices(draft.Cuts, _cutsSorted, c => c.StartFrame, c => c.EndFrame);
-        for (var i = cFirst; i < cEnd; i++)
+        for (var i = cFirst; i < cEnd && _view.Map is null; i++)
             DrawCut(ctx, draft.Cuts[i], i, allTracksHeight);
 
         // 6. Section bar
@@ -704,7 +721,10 @@ public sealed class TimelineControl : Control
         }
         if (_dragMode is DragMode.CutStart or DragMode.CutEnd && _dragCutIndex >= 0 && _dragCutIndex < draft.Cuts.Count)
         {
-            var ex = X(_dragPreviewFrame);
+            // Inside a removed range the film view has no position of its own, so the line follows the pointer.
+            var ex = _view.Map is { } map && !map.IsKept(_dragPreviewFrame)
+                ? X(_dragOriginFrame) + (_dragPreviewFrame - _dragOriginFrame) * _view.PixelsPerFrame
+                : X(_dragPreviewFrame);
             ctx.DrawLine(SeamDragPen, new Point(ex, _tracksTop), new Point(ex, _tracksBottom));
         }
         else if (_hoverPart is HoverPart.CutStartEdge or HoverPart.CutEndEdge && _hoverIndex >= 0 && _hoverIndex < draft.Cuts.Count)
@@ -835,10 +855,10 @@ public sealed class TimelineControl : Control
 
     private static IBrush SceneBrush(string kind) => kind switch
     {
-        SceneSpan.Music => Solid("#2F5E9E"),
-        SceneSpan.Speech => Solid("#2E7D4F"),
-        SceneSpan.Applause => Solid("#9A6A12"),
-        SceneSpan.Ambient => Solid("#4F6D7A"),
+        SceneSpan.Music => Solid("#3E7466"),
+        SceneSpan.Speech => Solid("#3F6F88"),
+        SceneSpan.Applause => Solid("#8A6A2A"),
+        SceneSpan.Ambient => Solid("#5C6350"),
         _ => Solid("#4A5361"),
     };
 
@@ -916,6 +936,19 @@ public sealed class TimelineControl : Control
     private void DrawRuler(DrawingContext ctx, SyncReport sync)
     {
         var step = _view.RulerStepFrames(sync.Fps, 90);
+        if (_view.Map is { } map)
+        {
+            // Film view: the ruler counts film time.
+            var end = Math.Min(map.Length, _view.OffsetFrame + _view.VisibleFrames);
+            for (var film = (int)Math.Floor(_view.OffsetFrame / step) * step; film < end; film += step)
+            {
+                var fx = HeaderWidth + (film - _view.OffsetFrame) * _view.PixelsPerFrame;
+                ctx.DrawLine(TickPen, new Point(fx, RulerHeight - 8), new Point(fx, RulerHeight));
+                var label = step < sync.Fps ? TimeFormat.Timecode(film, sync.Fps) : FormatTime(film, sync.Fps);
+                ctx.DrawText(Text(label, 11, TextRulerBrush), new Point(fx + 3, 5));
+            }
+            return;
+        }
         var frameLabels = step < sync.Fps;
         if (_view.IsFrameLevel)
         {
@@ -1023,22 +1056,10 @@ public sealed class TimelineControl : Control
         if (SpanRect(cut.StartFrame, cut.EndFrame, _tracksTop, allTracksHeight, 0) is not { } rect) return;
         if (rect.Width < 2) rect = new Rect(rect.X, rect.Y, 2, rect.Height);
         var hovered = (_hoverPart is HoverPart.Cut or HoverPart.RestoreButton) && _hoverIndex == index;
-        if (_showOriginal)
-        {
-            ctx.FillRectangle(CutOriginalFillBrush, rect);
-            ctx.DrawRectangle(null, hovered ? CutHoverPen : CutOriginalBorderPen, rect);
-        }
-        else
-        {
-            ctx.FillRectangle(CutFillBrush, rect);
-            using (ctx.PushClip(rect))
-            {
-                for (var sx = rect.X - allTracksHeight; sx < rect.Right; sx += 14)
-                    ctx.DrawLine(CutStripePen, new Point(sx, _tracksBottom), new Point(sx + allTracksHeight, _tracksTop));
-            }
-            if (hovered)
-                ctx.DrawRectangle(null, CutHoverPen, rect);
-        }
+        // The original stays recognisable under the shade, so a removed range can be judged before it is restored.
+        ctx.FillRectangle(_showOriginal ? CutOriginalFillBrush : CutFillBrush, rect);
+        if (hovered)
+            ctx.DrawRectangle(null, CutHoverPen, rect);
 
         if (hovered && rect.Width >= 30)
         {
@@ -1052,14 +1073,6 @@ public sealed class TimelineControl : Control
             ctx.FillRectangle(RestoreButtonBrush, button, 4);
             ctx.DrawText(label, new Point(bx + 7, by + 3));
             _restoreButtonRect = button;
-        }
-        else if (!_showOriginal && rect.Width > 54)
-        {
-            var badge = Text("Entfernt", 10.5, TextCutBrush, FontWeight.SemiBold);
-            var bx = rect.X + (rect.Width - badge.Width) / 2;
-            var by = rect.Y + (rect.Height - badge.Height) / 2;
-            ctx.FillRectangle(BadgeBrush, new Rect(bx - 5, by - 2, badge.Width + 10, badge.Height + 4), 3);
-            ctx.DrawText(badge, new Point(bx, by));
         }
     }
 
@@ -1118,6 +1131,12 @@ public sealed class TimelineControl : Control
         for (var i = first; i < end; i++)
         {
             var cut = draft.Cuts[i];
+            if (_view.Map is not null)
+            {
+                // Film view: both edges lie on one seam. Left of it the end of the previous clip moves, right of it the next one's start.
+                if (cut.StartFrame <= sync.StartFrame || cut.EndFrame >= sync.EndFrame || Math.Abs(pos.X - X(cut.StartFrame)) > BoundaryHitHalfWidth) continue;
+                return (pos.X <= X(cut.StartFrame), i);
+            }
             if (cut.StartFrame > sync.StartFrame && Math.Abs(pos.X - X(cut.StartFrame)) <= BoundaryHitHalfWidth)
                 return (true, i);
             if (cut.EndFrame < sync.EndFrame && Math.Abs(pos.X - X(cut.EndFrame)) <= BoundaryHitHalfWidth)
@@ -1245,6 +1264,18 @@ public sealed class TimelineControl : Control
     // ---- Input ----
 
     private int FrameAt(double x) => _view.XToFrame(x - HeaderWidth);
+
+    /// <summary>
+    /// Frame for a dragged edge. In the film view, pulling a clip longer reaches into the removed range, which takes no
+    /// room on screen; there the distance from the start of the drag counts.
+    /// </summary>
+    private int EdgeFrameAt(double x, bool extendsRight)
+    {
+        var dx = x - _pointerDownX;
+        return _view.Map is not null && (extendsRight ? dx > 0 : dx < 0)
+            ? _view.OffsetFrameBy(_dragOriginFrame, dx)
+            : FrameAt(x);
+    }
 
     private void BeginSnapping(DraftDocument draft, int? excludeFrame, bool includePlayhead = true)
     {
@@ -1389,13 +1420,13 @@ public sealed class TimelineControl : Control
         else if (OnStartHandle(pos, inFrame))
         {
             _dragMode = DragMode.TrimStart;
-            _dragPreviewFrame = inFrame;
+            _dragPreviewFrame = _dragOriginFrame = inFrame;
             BeginSnapping(draft, excludeFrame: inFrame);
         }
         else if (OnEndHandle(pos, outFrame))
         {
             _dragMode = DragMode.TrimEnd;
-            _dragPreviewFrame = outFrame;
+            _dragPreviewFrame = _dragOriginFrame = outFrame;
             BeginSnapping(draft, excludeFrame: outFrame);
         }
         else if (FindCutBoundaryAt(pos, draft) is var seamIdx and >= 0)
@@ -1419,6 +1450,7 @@ public sealed class TimelineControl : Control
             _dragCutIndex = cutEdge.CutIndex;
             _rollingLimits = edgeLimits;
             _dragPreviewFrame = cutEdge.IsStart ? draft.Cuts[cutEdge.CutIndex].StartFrame : draft.Cuts[cutEdge.CutIndex].EndFrame;
+            _dragOriginFrame = _dragPreviewFrame;
             BeginSnapping(draft, excludeFrame: _dragPreviewFrame);
             InvalidateTracks();
         }
@@ -1476,7 +1508,7 @@ public sealed class TimelineControl : Control
         else if (_dragMode == DragMode.TrimStart)
         {
             var outFrame = ConcertDraftEngine.TrailingCutStart(draft, sync);
-            _dragPreviewFrame = Math.Clamp(SnapFrame(raw, e.KeyModifiers), sync.StartFrame, outFrame - 1);
+            _dragPreviewFrame = Math.Clamp(SnapFrame(EdgeFrameAt(pos.X, extendsRight: false), e.KeyModifiers), sync.StartFrame, outFrame - 1);
             _playheadFrame = _dragPreviewFrame;
             SeekRequested?.Invoke(_playheadFrame);
             _playheadLayer.InvalidateVisual();
@@ -1485,7 +1517,7 @@ public sealed class TimelineControl : Control
         else if (_dragMode == DragMode.TrimEnd)
         {
             var inFrame = ConcertDraftEngine.LeadingCutEnd(draft, sync);
-            _dragPreviewFrame = Math.Clamp(SnapFrame(raw, e.KeyModifiers), inFrame + 1, sync.EndFrame);
+            _dragPreviewFrame = Math.Clamp(SnapFrame(EdgeFrameAt(pos.X, extendsRight: true), e.KeyModifiers), inFrame + 1, sync.EndFrame);
             _playheadFrame = Math.Min(sync.EndFrame - 1, _dragPreviewFrame);
             SeekRequested?.Invoke(_playheadFrame);
             _playheadLayer.InvalidateVisual();
@@ -1505,7 +1537,8 @@ public sealed class TimelineControl : Control
         }
         else if (_dragMode is DragMode.CutStart or DragMode.CutEnd && _dragCutIndex >= 0)
         {
-            var clamped = Math.Clamp(SnapFrame(raw, e.KeyModifiers), _rollingLimits.MinFrame, _rollingLimits.MaxFrame);
+            var edge = EdgeFrameAt(pos.X, extendsRight: _dragMode == DragMode.CutStart);
+            var clamped = Math.Clamp(SnapFrame(edge, e.KeyModifiers), _rollingLimits.MinFrame, _rollingLimits.MaxFrame);
             if (clamped != _dragPreviewFrame)
             {
                 _dragPreviewFrame = clamped;
@@ -1662,7 +1695,7 @@ public sealed class TimelineControl : Control
     private readonly record struct TextKey(string Text, double Size, IBrush Brush, FontWeight Weight);
 
     private static readonly Typeface[] Typefaces = new[] { FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold }
-        .Select(w => new Typeface("Inter, Segoe UI", FontStyle.Normal, w)).ToArray();
+        .Select(w => new Typeface("fonts:Inter#Inter, Segoe UI", FontStyle.Normal, w)).ToArray();
 
     private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
 

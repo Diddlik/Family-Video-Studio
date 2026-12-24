@@ -32,8 +32,16 @@ public static class ThumbnailPlanner
     /// <summary>Multiples of the step that cover the visible range, including the image cut off at the left edge.</summary>
     public static IReadOnlyList<int> SlotFrames(TimelineViewport viewport, int stepFrames)
     {
-        var first = (int)Math.Floor(viewport.VisibleStartFrame / stepFrames) * stepFrames;
         var slots = new List<int>();
+        if (viewport.Map is { } map)
+        {
+            // Film view: images follow the film time, so removed ranges get none.
+            for (var film = (int)Math.Floor(viewport.OffsetFrame / stepFrames) * stepFrames;
+                 film < viewport.OffsetFrame + viewport.VisibleFrames && film < map.Length; film += stepFrames)
+                slots.Add((int)map.ToConcert(film));
+            return slots;
+        }
+        var first = (int)Math.Floor(viewport.VisibleStartFrame / stepFrames) * stepFrames;
         for (var frame = first; frame < viewport.VisibleEndFrame && frame < viewport.EndFrame; frame += stepFrames)
             slots.Add(frame);
         return slots;

@@ -185,7 +185,7 @@ public partial class MainWindow
             MinHeight = 360,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
-        var gray = new SolidColorBrush(Color.Parse("#8B949E"));
+        var gray = new SolidColorBrush(Color.Parse("#98A1A3"));
         var list = new ListBox { SelectionMode = SelectionMode.Single };
         list.ItemsSource = runs.Select((run, i) =>
         {
@@ -204,7 +204,7 @@ public partial class MainWindow
                             Text = $"{run.At.ToLocalTime():dd.MM.yyyy HH:mm} · {EditPreset.ById(run.Preset).Name}{target}"
                                 + (current ? "   ● aktueller Schnitt" : ""),
                             FontWeight = FontWeight.SemiBold,
-                            Foreground = current ? new SolidColorBrush(Color.Parse("#7EE2B8")) : Brushes.White,
+                            Foreground = current ? new SolidColorBrush(Color.Parse("#5FD6BC")) : Brushes.White,
                         },
                         new TextBlock
                         {
@@ -246,7 +246,7 @@ public partial class MainWindow
                 ? "Noch keine KI-Regie in diesem Projekt. Jeder Lauf wird hier mit Prompt und Ergebnis festgehalten (höchstens 50)."
                 : "Neueste zuerst, höchstens 50. Grün markiert: der aktuelle Schnitt ist genau das Ergebnis dieses Laufs.",
             TextWrapping = TextWrapping.Wrap,
-            Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")),
+            Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
             Margin = new Thickness(0, 0, 0, 10),
         };
         var bottom = new StackPanel

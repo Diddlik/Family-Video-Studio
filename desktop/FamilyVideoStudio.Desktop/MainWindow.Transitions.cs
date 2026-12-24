@@ -52,7 +52,7 @@ public partial class MainWindow
                     Text = "Die Regel gilt für alle Schnittstellen des Films, auch nach Smart- oder KI-Schnitt. Einzelne Stellen änderst du " +
                            "mit Rechtsklick auf die Zeitleiste. Der Live-Monitor schneidet hart; „Übergang ansehen“ im Rechtsklick-Menü " +
                            "und der Export zeigen die Übergänge.",
-                    TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")),
+                    TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                 },
                 cameraRow,
                 cutRow,

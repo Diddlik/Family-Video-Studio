@@ -116,7 +116,7 @@ public partial class CutInspectorDialog : Window
             ClipsListPanel.Children.Add(new TextBlock
             {
                 Text = "Keine Clips in diesem Bereich gefunden.",
-                Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
+                Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                 Margin = new Thickness(8),
             });
             UpdateRestoreSelectedButton();
@@ -148,8 +148,8 @@ public partial class CutInspectorDialog : Window
                 Height = 68,
                 CornerRadius = new CornerRadius(5),
                 ClipToBounds = true,
-                Background = new SolidColorBrush(Color.Parse("#0B0F14")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#2B3543")),
+                Background = new SolidColorBrush(Color.Parse("#000000")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#2A2F34")),
                 BorderThickness = new Thickness(1),
                 VerticalAlignment = VerticalAlignment.Center,
                 Child = thumbImage,
@@ -158,10 +158,10 @@ public partial class CutInspectorDialog : Window
 
             var (pillBg, pillFg) = item.StatusKind switch
             {
-                "kept" => ("#1D4D3E", "#9EE0D2"),
-                "ai_rejected" => ("#5A2320", "#FFB4AB"),
-                "budget_cut" => ("#4F3B12", "#F7D37E"),
-                _ => ("#262E3A", "#B8C4D0"),
+                "kept" => ("#1F5A4E", "#5FD6BC"),
+                "ai_rejected" => ("#4A2624", "#F28B82"),
+                "budget_cut" => ("#33291A", "#FFC266"),
+                _ => ("#2A2F34", "#E8EBEA"),
             };
 
             var durSec = (item.EndFrame - item.StartFrame) / (double)fps;
@@ -176,10 +176,10 @@ public partial class CutInspectorDialog : Window
             });
             headerRow.Children.Add(MakePill(item.StatusLabel, pillBg, Color.Parse(pillFg)));
             if (item.Score.HasValue)
-                headerRow.Children.Add(MakePill($"Score {item.Score.Value:0.00}", "#232B36", Color.Parse("#B8C4D0")));
-            headerRow.Children.Add(MakePill($"HL {item.Highlight:0.00}", "#232B36", Color.Parse("#9AA6B2")));
+                headerRow.Children.Add(MakePill($"Score {item.Score.Value:0.00}", "#262B30", Color.Parse("#E8EBEA")));
+            headerRow.Children.Add(MakePill($"HL {item.Highlight:0.00}", "#262B30", Color.Parse("#98A1A3")));
             if (item.FaceScore > 0.05)
-                headerRow.Children.Add(MakePill($"Gesicht {item.FaceScore:0.00}", "#1F3042", Color.Parse("#9ECBFF")));
+                headerRow.Children.Add(MakePill($"Gesicht {item.FaceScore:0.00}", "#262B30", Color.Parse("#A5C9DC")));
 
             var infoStack = new StackPanel { Spacing = 3, Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
             infoStack.Children.Add(headerRow);
@@ -187,7 +187,7 @@ public partial class CutInspectorDialog : Window
             {
                 Text = $"{item.SourceLabel} · {item.Activity}",
                 FontSize = 12,
-                Foreground = new SolidColorBrush(Color.Parse("#D0D7DE")),
+                Foreground = new SolidColorBrush(Color.Parse("#E8EBEA")),
                 TextWrapping = TextWrapping.Wrap,
             });
             if (!string.IsNullOrWhiteSpace(item.Reason))
@@ -196,7 +196,7 @@ public partial class CutInspectorDialog : Window
                 {
                     Text = $"Grund: {item.Reason}",
                     FontSize = 11.5,
-                    Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
+                    Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                     TextWrapping = TextWrapping.Wrap,
                 });
             }
@@ -204,17 +204,17 @@ public partial class CutInspectorDialog : Window
             {
                 infoStack.Children.Add(new TextBlock
                 {
-                    Text = $"★ KI-Empfehlung: {suggestion}",
+                    Text = $"KI empfiehlt: {suggestion}",
                     FontSize = 11.5,
                     FontWeight = FontWeight.SemiBold,
-                    Foreground = new SolidColorBrush(Color.Parse("#6EE7B7")),
+                    Foreground = new SolidColorBrush(Color.Parse("#5FD6BC")),
                     TextWrapping = TextWrapping.Wrap,
                 });
             }
 
             var previewBtn = new Button
             {
-                Content = "▶ Ansehen",
+                Content = "Ansehen",
                 Padding = new Thickness(9, 5),
                 FontSize = 11.5,
             };
@@ -222,7 +222,7 @@ public partial class CutInspectorDialog : Window
 
             var addBtn = new Button
             {
-                Content = item.IsCurrentlyKept ? "✓ Im Schnitt" : "+ In Timeline",
+                Content = item.IsCurrentlyKept ? "Im Film" : "Aufnehmen",
                 Padding = new Thickness(9, 5),
                 FontSize = 11.5,
                 IsEnabled = !item.IsCurrentlyKept,
@@ -252,11 +252,11 @@ public partial class CutInspectorDialog : Window
             rowGrid.Children.Add(actions);
 
             var borderColor = _aiSuggestions.ContainsKey(item.Index) && !item.IsCurrentlyKept
-                ? "#2EA08A"
-                : "#27313F";
+                ? "#5FD6BC"
+                : "#2A2F34";
             ClipsListPanel.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#19202A")),
+                Background = new SolidColorBrush(Color.Parse("#22262A")),
                 BorderBrush = new SolidColorBrush(Color.Parse(borderColor)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
@@ -326,7 +326,7 @@ public partial class CutInspectorDialog : Window
     private void UpdateRestoreSelectedButton()
     {
         var count = _checkBoxes.Values.Count(cb => cb.IsEnabled && cb.IsChecked == true);
-        RestoreSelectedBtn.Content = $"Ausgewählte in Timeline übernehmen ({count})";
+        RestoreSelectedBtn.Content = $"Ausgewählte aufnehmen ({count})";
         RestoreSelectedBtn.IsEnabled = count > 0;
     }
 

@@ -69,7 +69,7 @@ public partial class MainWindow
                         new TextBlock
                         {
                             Text = $"gespeichert {v.CreatedUtc.ToLocalTime():dd.MM.yyyy HH:mm} · Film {TimelineControl.FormatTime(v.FilmFrames, v.Fps)}",
-                            FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
+                            FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                         },
                     },
                 },
@@ -133,7 +133,7 @@ public partial class MainWindow
         {
             Text = "Eine Version hält den ganzen Projektstand fest: Synchronisation, Schnitt, Helligkeit. Ohne Namen heißt sie nach Datum und Uhrzeit.",
             TextWrapping = TextWrapping.Wrap,
-            Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")),
+            Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
             Margin = new Thickness(0, 0, 0, 10),
         };
         DockPanel.SetDock(top, Dock.Top);
@@ -206,9 +206,9 @@ public partial class MainWindow
     /// </summary>
     private sealed class ExportProgressWindow : Window
     {
-        private readonly ProgressBar _bar = new() { Minimum = 0, Maximum = 100, Height = 22, ShowProgressText = true, Foreground = new SolidColorBrush(Color.Parse("#2EA08A")) };
-        private readonly TextBlock _step = new() { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#9EE0D2")) };
-        private readonly TextBlock _time = new() { Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")) };
+        private readonly ProgressBar _bar = new() { Minimum = 0, Maximum = 100, Height = 22, ShowProgressText = true, Foreground = new SolidColorBrush(Color.Parse("#5FD6BC")) };
+        private readonly TextBlock _step = new() { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#5FD6BC")) };
+        private readonly TextBlock _time = new() { Foreground = new SolidColorBrush(Color.Parse("#98A1A3")) };
         private readonly Button _cancel = new() { Content = "Export abbrechen", Classes = { "danger" }, HorizontalAlignment = HorizontalAlignment.Right };
         private readonly DateTime _started = DateTime.Now;
         private bool _finished;
@@ -231,7 +231,7 @@ public partial class MainWindow
                 Children =
                 {
                     new TextBlock { Text = $"Film wird exportiert · {settings.Width} × {settings.Height} · {settings.EncoderName}", FontSize = 15, FontWeight = FontWeight.SemiBold },
-                    new TextBlock { Text = Path.GetFileName(settings.OutputPath) ?? "", Foreground = new SolidColorBrush(Color.Parse("#8B949E")), TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = Path.GetFileName(settings.OutputPath) ?? "", Foreground = new SolidColorBrush(Color.Parse("#98A1A3")), TextTrimming = TextTrimming.CharacterEllipsis },
                     _bar, _step, _time, _cancel,
                 },
             };

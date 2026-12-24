@@ -398,7 +398,7 @@ public partial class MainWindow
 
     private void BuildTitlePanel()
     {
-        TextBlock Label(string text) => new() { Text = text, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#B8C4D0")), VerticalAlignment = VerticalAlignment.Center };
+        TextBlock Label(string text) => new() { Text = text, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#E8EBEA")), VerticalAlignment = VerticalAlignment.Center };
         NumericUpDown Number(decimal min, decimal max, decimal step, string format) => new()
         {
             Minimum = min, Maximum = max, Increment = step, FormatString = format, MinWidth = 96, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -440,10 +440,10 @@ public partial class MainWindow
         _titleRotation = new Slider { Minimum = -180, Maximum = 180, SmallChange = 1, LargeChange = 15 };
         _keyframeList = new WrapPanel();
         _keyframeEasing = new ComboBox { ItemsSource = new[] { "Weich", "Linear" }, SelectedIndex = 0, FontSize = 11, MinWidth = 86 };
-        _keyframeHint = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#8B949E")), TextWrapping = TextWrapping.Wrap };
+        _keyframeHint = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")), TextWrapping = TextWrapping.Wrap };
         _titleFadeIn = Number(0, 10, 0.1m, "0.0 s");
         _titleFadeOut = Number(0, 10, 0.1m, "0.0 s");
-        _titleTiming = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#8B949E")), TextWrapping = TextWrapping.Wrap };
+        _titleTiming = new TextBlock { FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")), TextWrapping = TextWrapping.Wrap };
 
         _titleText.TextChanged += (_, _) => OnTitleFieldChanged();
         _titleText.LostFocus += (_, _) => CommitPendingTitleEdit();
@@ -510,7 +510,7 @@ public partial class MainWindow
         close.Click += (_, _) => { CommitPendingTitleEdit(); Timeline.SelectTitle(null); TitlePanelHost.IsVisible = false; };
 
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        header.Children.Add(new TextBlock { Text = "TITEL", FontSize = 11, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#C084FC")), VerticalAlignment = VerticalAlignment.Center });
+        header.Children.Add(new TextBlock { Text = "TITEL", FontSize = 11, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#B9A4E0")), VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(close, 1);
         header.Children.Add(close);
 
@@ -533,7 +533,7 @@ public partial class MainWindow
                 _titleBox,
                 Row("Kasten", Pair(_titleBoxColor, _titleBoxOpacity.WithWidth(110))),
                 Row("Ausrichtung", _titleAlign),
-                new TextBlock { Text = "BEWEGUNG", FontSize = 10.5, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#C084FC")), Margin = new Thickness(0, 4, 0, 0) },
+                new TextBlock { Text = "BEWEGUNG", FontSize = 10.5, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#B9A4E0")), Margin = new Thickness(0, 4, 0, 0) },
                 place,
                 Row("Waagerecht", _titleX),
                 Row("Senkrecht", _titleY),

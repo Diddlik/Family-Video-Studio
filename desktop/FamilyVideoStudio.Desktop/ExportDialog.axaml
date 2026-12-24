@@ -3,84 +3,93 @@
         x:Class="FamilyVideoStudio.Desktop.ExportDialog"
         Title="Exportieren"
         Icon="avares://FamilyVideoStudio.Desktop/Assets/app.ico"
-        Width="640" SizeToContent="Height"
+        Width="620" SizeToContent="Height"
         MinWidth="520"
+        Background="{StaticResource Fvs.Surface}"
         WindowStartupLocation="CenterOwner"
         CanResize="True">
-  <Window.Styles>
-    <Style Selector="Grid.form > :is(Control)">
-      <Setter Property="Margin" Value="0,4" />
-    </Style>
-  </Window.Styles>
-  <StackPanel Margin="18" Spacing="12">
-    <TextBlock Text="Film exportieren" FontSize="18" FontWeight="SemiBold" />
-
-    <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" Classes="form">
-      <TextBlock Grid.Row="0" Text="Vorlage" VerticalAlignment="Center" Foreground="#9AA6B2" />
-      <ComboBox Grid.Row="0" Grid.Column="1" x:Name="PresetBox" HorizontalAlignment="Stretch" SelectionChanged="OnPresetChanged" />
-
-      <TextBlock Grid.Row="1" Text="Datei" VerticalAlignment="Center" Foreground="#9AA6B2" />
-      <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto">
-        <TextBox x:Name="PathBox" />
-        <Button Grid.Column="1" Content="Durchsuchen …" Margin="8,0,0,0" Click="OnBrowseClick" />
-      </Grid>
-
-      <TextBlock Grid.Row="2" Text="Auflösung" VerticalAlignment="Center" Foreground="#9AA6B2" />
-      <ComboBox Grid.Row="2" Grid.Column="1" x:Name="ResolutionBox" HorizontalAlignment="Stretch" />
-
-      <TextBlock Grid.Row="3" Text="Codec" VerticalAlignment="Center" Foreground="#9AA6B2" />
-      <ComboBox Grid.Row="3" Grid.Column="1" x:Name="CodecBox" HorizontalAlignment="Stretch">
-        <ComboBoxItem Content="H.264 · läuft auf jedem Gerät" Tag="h264" />
-        <ComboBoxItem Content="H.265 (HEVC) · etwa halb so groß, für neuere Geräte" Tag="hevc" />
-      </ComboBox>
-
-      <TextBlock Grid.Row="4" Text="Kodierung" VerticalAlignment="Center" Foreground="#9AA6B2" />
-      <ComboBox Grid.Row="4" Grid.Column="1" x:Name="EncoderBox" HorizontalAlignment="Stretch" />
-
-      <TextBlock Grid.Row="5" Text="Qualität" VerticalAlignment="Center" Foreground="#9AA6B2" />
-      <Grid Grid.Row="5" Grid.Column="1" ColumnDefinitions="*,Auto">
-        <ComboBox x:Name="QualityBox" HorizontalAlignment="Stretch">
-          <ComboBoxItem Content="Niedrig · kleine Datei" Tag="low" />
-          <ComboBoxItem Content="Empfohlen" Tag="recommended" />
-          <ComboBoxItem Content="Hoch" Tag="high" />
-          <ComboBoxItem Content="Sehr hoch · große Datei" Tag="very_high" />
-          <ComboBoxItem Content="Zielbitrate …" Tag="bitrate" />
-        </ComboBox>
-        <StackPanel Grid.Column="1" x:Name="BitratePanel" Orientation="Horizontal" Spacing="6" Margin="8,0,0,0" IsVisible="False">
-          <NumericUpDown x:Name="BitrateBox" Minimum="0.5" Maximum="400" Increment="1" Value="12" FormatString="0.#" Width="130" />
-          <TextBlock Text="Mbit/s" VerticalAlignment="Center" />
-        </StackPanel>
-      </Grid>
-
-      <TextBlock Grid.Row="6" Text="Geschwindigkeit" VerticalAlignment="Center" Foreground="#9AA6B2" />
-      <ComboBox Grid.Row="6" Grid.Column="1" x:Name="SpeedBox" HorizontalAlignment="Stretch">
-        <ComboBoxItem Content="Schnell · etwas größere Datei" Tag="fast" />
-        <ComboBoxItem Content="Ausgewogen" Tag="balanced" />
-        <ComboBoxItem Content="Beste Qualität · langsam" Tag="best" />
-      </ComboBox>
-
-      <TextBlock Grid.Row="7" Text="Ton (AAC)" VerticalAlignment="Center" Foreground="#9AA6B2" />
-      <ComboBox Grid.Row="7" Grid.Column="1" x:Name="AudioBox" HorizontalAlignment="Stretch">
-        <ComboBoxItem Content="128 kbit/s" Tag="128" />
-        <ComboBoxItem Content="192 kbit/s" Tag="192" />
-        <ComboBoxItem Content="256 kbit/s" Tag="256" />
-        <ComboBoxItem Content="320 kbit/s" Tag="320" />
-        <ComboBoxItem Content="384 kbit/s · YouTube-Empfehlung" Tag="384" />
-      </ComboBox>
-    </Grid>
-
-    <Border Background="#19202A" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="6" Padding="10">
-      <StackPanel Spacing="4">
-        <TextBlock x:Name="SummaryText" FontSize="12.5" Foreground="#9EE0D2" TextWrapping="Wrap" />
-        <TextBlock x:Name="HintText" FontSize="12" Foreground="#E3B341" TextWrapping="Wrap" IsVisible="False" />
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Fvs.Line}" BorderThickness="0,1,0,0" Padding="24,14">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Content="Abbrechen" Classes="ghost" Click="OnCancelClick" />
+        <Button x:Name="ExportButton" Classes="primary" Content="Exportieren" Click="OnExportClick" />
       </StackPanel>
     </Border>
 
-    <TextBlock x:Name="ErrorText" IsVisible="False" Foreground="#F28B82" FontSize="12" TextWrapping="Wrap" />
+    <StackPanel Margin="24,22" Spacing="16">
+      <TextBlock Classes="h1" Text="Film exportieren" />
 
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-      <Button Content="Abbrechen" Click="OnCancelClick" />
-      <Button x:Name="ExportButton" Content="Exportieren" Classes="accent" Padding="18,6" Click="OnExportClick" />
+      <!-- Eine ListBox statt ComboBox: gleiche Eigenschaften (ItemsSource, SelectedIndex), alle Vorlagen sofort sichtbar. -->
+      <StackPanel Classes="field">
+        <TextBlock Text="Wofür ist der Film?" />
+        <ListBox x:Name="PresetBox" Classes="cards" SelectionChanged="OnPresetChanged" />
+      </StackPanel>
+
+      <StackPanel Classes="field">
+        <TextBlock Text="Datei" />
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBox x:Name="PathBox" />
+          <Button Grid.Column="1" Content="Durchsuchen …" Margin="8,0,0,0" Click="OnBrowseClick" />
+        </Grid>
+      </StackPanel>
+
+      <StackPanel Spacing="4">
+        <TextBlock x:Name="SummaryText" TextWrapping="Wrap" Foreground="{StaticResource Fvs.Accent}" />
+        <TextBlock x:Name="HintText" TextWrapping="Wrap" Foreground="{StaticResource Fvs.Mark}" IsVisible="False" />
+        <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{StaticResource Fvs.Error}" IsVisible="False" />
+      </StackPanel>
+
+      <Expander Header="Technische Einstellungen" HorizontalAlignment="Stretch">
+        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
+          <StackPanel Grid.Row="0" Grid.Column="0" Classes="field" Margin="0,0,6,12">
+            <TextBlock Text="Auflösung" />
+            <ComboBox x:Name="ResolutionBox" HorizontalAlignment="Stretch" />
+          </StackPanel>
+          <StackPanel Grid.Row="0" Grid.Column="1" Classes="field" Margin="6,0,0,12">
+            <TextBlock Text="Codec" />
+            <ComboBox x:Name="CodecBox" HorizontalAlignment="Stretch">
+              <ComboBoxItem Content="H.264 · läuft auf jedem Gerät" Tag="h264" />
+              <ComboBoxItem Content="H.265 (HEVC) · etwa halb so groß, für neuere Geräte" Tag="hevc" />
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Grid.Column="0" Classes="field" Margin="0,0,6,12">
+            <TextBlock Text="Qualität" />
+            <ComboBox x:Name="QualityBox" HorizontalAlignment="Stretch">
+              <ComboBoxItem Content="Niedrig · kleine Datei" Tag="low" />
+              <ComboBoxItem Content="Empfohlen" Tag="recommended" />
+              <ComboBoxItem Content="Hoch" Tag="high" />
+              <ComboBoxItem Content="Sehr hoch · große Datei" Tag="very_high" />
+              <ComboBoxItem Content="Zielbitrate …" Tag="bitrate" />
+            </ComboBox>
+                  <StackPanel x:Name="BitratePanel" Orientation="Horizontal" Spacing="8" IsVisible="False">
+                    <NumericUpDown x:Name="BitrateBox" Minimum="0.5" Maximum="400" Increment="1" Value="12" FormatString="0.#" Width="130" />
+                    <TextBlock Text="Mbit/s" VerticalAlignment="Center" />
+                  </StackPanel>
+          </StackPanel>
+          <StackPanel Grid.Row="1" Grid.Column="1" Classes="field" Margin="6,0,0,12">
+            <TextBlock Text="Geschwindigkeit" />
+            <ComboBox x:Name="SpeedBox" HorizontalAlignment="Stretch">
+              <ComboBoxItem Content="Schnell · etwas größere Datei" Tag="fast" />
+              <ComboBoxItem Content="Ausgewogen" Tag="balanced" />
+              <ComboBoxItem Content="Beste Qualität · langsam" Tag="best" />
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Grid.Row="2" Grid.Column="0" Classes="field" Margin="0,0,6,12">
+            <TextBlock Text="Kodierung" />
+            <ComboBox x:Name="EncoderBox" HorizontalAlignment="Stretch" />
+          </StackPanel>
+          <StackPanel Grid.Row="2" Grid.Column="1" Classes="field" Margin="6,0,0,12">
+            <TextBlock Text="Ton (AAC)" />
+            <ComboBox x:Name="AudioBox" HorizontalAlignment="Stretch">
+              <ComboBoxItem Content="128 kbit/s" Tag="128" />
+              <ComboBoxItem Content="192 kbit/s" Tag="192" />
+              <ComboBoxItem Content="256 kbit/s" Tag="256" />
+              <ComboBoxItem Content="320 kbit/s" Tag="320" />
+              <ComboBoxItem Content="384 kbit/s · YouTube-Empfehlung" Tag="384" />
+            </ComboBox>
+          </StackPanel>
+        </Grid>
+      </Expander>
     </StackPanel>
-  </StackPanel>
+  </DockPanel>
 </Window>

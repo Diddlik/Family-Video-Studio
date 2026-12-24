@@ -3,7 +3,8 @@ namespace FamilyVideoStudio.Core;
 /// <summary>
 /// The visible part of the timeline: which frames are shown and how many pixels one frame takes. X positions are
 /// relative to the left edge of the track area. Zoom 1 shows the whole project; the highest zoom shows single
-/// frames (<see cref="MaxPixelsPerFrame"/>).
+/// frames (<see cref="MaxPixelsPerFrame"/>). With a <see cref="FilmTimeMap"/> the removed ranges take no room:
+/// callers keep working with concert frames, offsets and lengths count film frames.
 /// </summary>
 public sealed class TimelineViewport
 {
@@ -28,27 +29,59 @@ public sealed class TimelineViewport
         OffsetFrame = StartFrame;
     }
 
+    /// <summary>Set while the timeline shows only the film; null shows the whole concert.</summary>
+    public FilmTimeMap? Map { get; private set; }
+
+    /// <summary>First and last position of the strip: concert frames, or film frames with a map.</summary>
+    public int ViewStart => Map is null ? StartFrame : 0;
+    public int ViewEnd => Map?.Length ?? EndFrame;
+
     public int StartFrame { get; private set; }
     public int EndFrame { get; private set; }
     public double WidthPx { get; private set; }
     public double PixelsPerFrame { get; private set; }
 
-    /// <summary>Frame at the left edge of the track area (fractional while zoomed in).</summary>
+    /// <summary>Position at the left edge of the track area (fractional while zoomed in), in film frames with a map.</summary>
     public double OffsetFrame { get; private set; }
 
-    public int TotalFrames => EndFrame - StartFrame;
+    public int TotalFrames => ViewEnd - ViewStart;
     public double FitPixelsPerFrame => WidthPx / TotalFrames;
     public double MaxZoom => Math.Max(1.0, MaxPixelsPerFrame / FitPixelsPerFrame);
     public double Zoom => PixelsPerFrame / FitPixelsPerFrame;
     public double VisibleFrames => WidthPx / PixelsPerFrame;
-    public double VisibleStartFrame => OffsetFrame;
-    public double VisibleEndFrame => OffsetFrame + VisibleFrames;
+    public double VisibleStartFrame => ToConcert(OffsetFrame);
+    public double VisibleEndFrame => ToConcert(OffsetFrame + VisibleFrames);
     public bool IsFrameLevel => PixelsPerFrame >= FrameLevelPixelsPerFrame;
 
-    public double FrameToX(double frame) => (frame - OffsetFrame) * PixelsPerFrame;
+    public double FrameToX(double frame) => (ToView(frame) - OffsetFrame) * PixelsPerFrame;
 
     public int XToFrame(double x) =>
-        Math.Clamp((int)Math.Round(OffsetFrame + x / PixelsPerFrame), StartFrame, EndFrame);
+        Math.Clamp((int)Math.Round(XToFrameExact(x)), StartFrame, EndFrame);
+
+    /// <summary>Concert frame at a pixel, not rounded.</summary>
+    public double XToFrameExact(double x) => ToConcert(OffsetFrame + x / PixelsPerFrame);
+
+    /// <summary>The frame that lies <paramref name="deltaPx"/> away from another frame at the current zoom, ignoring removed ranges.</summary>
+    public int OffsetFrameBy(int frame, double deltaPx) =>
+        Math.Clamp((int)Math.Round(frame + deltaPx / PixelsPerFrame), StartFrame, EndFrame);
+
+    private double ToView(double frame) => Map?.ToFilm(frame) ?? frame;
+    private double ToConcert(double position) => Map?.ToConcert(position) ?? position;
+
+    /// <summary>Switches between film (map) and whole concert (null). The switch shows everything; a new map after an edit keeps the zoom.</summary>
+    public void SetMap(FilmTimeMap? map)
+    {
+        var zoom = Zoom;
+        var switched = (Map is null) != (map is null);
+        Map = map;
+        if (switched)
+        {
+            FitAll();
+            return;
+        }
+        PixelsPerFrame = Math.Clamp(zoom, 1.0, MaxZoom) * FitPixelsPerFrame;
+        ScrollTo(OffsetFrame);
+    }
 
     /// <summary>Changes project range or width. The zoom factor and the left frame stay where possible.</summary>
     public void Resize(int startFrame, int endFrame, double widthPx)
@@ -74,26 +107,27 @@ public sealed class TimelineViewport
     public void FitAll()
     {
         PixelsPerFrame = FitPixelsPerFrame;
-        OffsetFrame = StartFrame;
+        OffsetFrame = ViewStart;
     }
 
     /// <summary>Shows the range with a small margin on both sides, as far as the zoom limits allow.</summary>
     public void ZoomToRange(int startFrame, int endFrame)
     {
-        var length = Math.Max(1, endFrame - startFrame);
+        var (from, to) = (ToView(startFrame), ToView(endFrame));
+        var length = Math.Max(1, to - from);
         var margin = length * 0.05;
         var frames = length + 2 * margin;
         PixelsPerFrame = Math.Clamp(WidthPx / frames, FitPixelsPerFrame, MaxPixelsPerFrame);
-        ScrollTo((startFrame + endFrame) / 2.0 - VisibleFrames / 2);
+        ScrollTo((from + to) / 2.0 - VisibleFrames / 2);
     }
 
     public void ScrollTo(double offsetFrame)
     {
-        var max = Math.Max(StartFrame, EndFrame - VisibleFrames);
-        OffsetFrame = Math.Clamp(offsetFrame, StartFrame, max);
+        var max = Math.Max(ViewStart, ViewEnd - VisibleFrames);
+        OffsetFrame = Math.Clamp(offsetFrame, ViewStart, max);
     }
 
-    public void CenterOn(double frame) => ScrollTo(frame - VisibleFrames / 2);
+    public void CenterOn(double frame) => ScrollTo(ToView(frame) - VisibleFrames / 2);
 
     /// <summary>
     /// Auto-follow during playback: when the frame leaves the view or passes its right edge, the view pages so the
@@ -104,7 +138,7 @@ public sealed class TimelineViewport
         var x = FrameToX(frame);
         if (x >= 0 && x <= WidthPx * FollowRightEdge) return false;
         var before = OffsetFrame;
-        ScrollTo(frame - VisibleFrames * FollowLeftEdge);
+        ScrollTo(ToView(frame) - VisibleFrames * FollowLeftEdge);
         return Math.Abs(before - OffsetFrame) > 1e-9;
     }
 

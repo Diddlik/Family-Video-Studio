@@ -108,6 +108,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, e) => SubtitleText.IsVisible = e.NewSize.Width >= 1500;
         FillPromptTemplates();
         InitializeTimeline();
+        InitializeRedesign();
         InitializePresets();
         RefreshProjectList();
         if (!string.IsNullOrWhiteSpace(_settings.LastProjectId)
@@ -351,7 +352,7 @@ public partial class MainWindow : Window
             {
                 Text = $"Keine Projekte in:\n{_store.DirectoryPath}",
                 FontSize = 12,
-                Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
+                Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                 TextWrapping = TextWrapping.Wrap,
             });
             return;
@@ -375,7 +376,7 @@ public partial class MainWindow : Window
                         {
                             Text = entry.HasDraft ? $"{entry.RecordingCount} Aufnahmen · Entwurf bereit" : $"{entry.RecordingCount} Aufnahmen · noch kein Entwurf",
                             FontSize = 11,
-                            Foreground = new SolidColorBrush(Color.Parse(entry.HasDraft ? "#84D1C1" : "#8B949E")),
+                            Foreground = new SolidColorBrush(Color.Parse(entry.HasDraft ? "#5FD6BC" : "#98A1A3")),
                         },
                     },
                 },
@@ -606,7 +607,7 @@ public partial class MainWindow : Window
                 Text = FormatBrightness(currentVal),
                 FontSize = 12,
                 FontWeight = FontWeight.SemiBold,
-                Foreground = new SolidColorBrush(Color.Parse("#84D1C1")),
+                Foreground = new SolidColorBrush(Color.Parse("#5FD6BC")),
                 VerticalAlignment = VerticalAlignment.Center,
             };
 
@@ -659,8 +660,8 @@ public partial class MainWindow : Window
 
             BrightnessPanel.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#19202A")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#27313F")),
+                Background = new SolidColorBrush(Color.Parse("#22262A")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#2A2F34")),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10, 8),
@@ -724,7 +725,7 @@ public partial class MainWindow : Window
             // Length of the exported film, including title cards that stand alone.
             var kept = (int)Math.Round(CardTiming.Of(draft, sync.Fps).TotalSeconds * sync.Fps);
             var total = sync.EndFrame - sync.StartFrame;
-            CutLengthText.Text = $"Schnittlänge {TimelineControl.FormatTime(kept, sync.Fps)}";
+            CutLengthText.Text = $"Film {TimelineControl.FormatTime(kept, sync.Fps)}";
             ToolTip.SetTip(CutLengthBadge, $"Länge des fertigen Films inklusive Titelkarten. Original: {TimelineControl.FormatTime(total, sync.Fps)}");
             CutLengthBadge.IsVisible = true;
             DurationBadge.Text = _skipCuts
@@ -786,18 +787,18 @@ public partial class MainWindow : Window
         {
             if (inCut)
             {
-                OriginalStatusPill.Background = new SolidColorBrush(Color.Parse("#6D1F1C"));
-                OriginalStatusPill.BorderBrush = new SolidColorBrush(Color.Parse("#F87171"));
-                OriginalStatusText.Text = "✕ WEGGESCHNITTEN";
-                OriginalQuickToggleBtn.Content = "+ In Schnitt";
+                OriginalStatusPill.Background = new SolidColorBrush(Color.Parse("#33291A"));
+                OriginalStatusPill.BorderBrush = new SolidColorBrush(Color.Parse("#FFC266"));
+                OriginalStatusText.Text = "Nicht im Film";
+                OriginalQuickToggleBtn.Content = "Aufnehmen";
                 OriginalInspectBtn.IsVisible = true;
             }
             else
             {
-                OriginalStatusPill.Background = new SolidColorBrush(Color.Parse("#154D38"));
-                OriginalStatusPill.BorderBrush = new SolidColorBrush(Color.Parse("#34D399"));
-                OriginalStatusText.Text = "✓ IM ENDCLIP ENTHALTEN";
-                OriginalQuickToggleBtn.Content = "✂ Entfernen";
+                OriginalStatusPill.Background = new SolidColorBrush(Color.Parse("#1F5A4E"));
+                OriginalStatusPill.BorderBrush = new SolidColorBrush(Color.Parse("#1F5A4E"));
+                OriginalStatusText.Text = "Im Film";
+                OriginalQuickToggleBtn.Content = "Entfernen";
                 OriginalInspectBtn.IsVisible = false;
             }
             OriginalQuickToggleBtn.IsEnabled = !_busy;
@@ -879,7 +880,7 @@ public partial class MainWindow : Window
         if (!hasDraft)
         {
             ApprovalBadge.Text = "Freigabe —";
-            ApprovalBadge.Foreground = new SolidColorBrush(Color.Parse("#9AA6B2"));
+            ApprovalBadge.Foreground = new SolidColorBrush(Color.Parse("#98A1A3"));
             return;
         }
         var lastExport = _project!.FinalExport is { } fe && fe.Digest == _project.Draft!.Digest ? fe : null;
@@ -890,7 +891,7 @@ public partial class MainWindow : Window
             _ when !ConcertDraftEngine.IsPreviewChecked(_project) => "Nicht freigegeben · Vorschau abspielen",
             _ => "Nicht freigegeben",
         };
-        ApprovalBadge.Foreground = new SolidColorBrush(Color.Parse(approved ? "#9EE0D2" : "#F2C26B"));
+        ApprovalBadge.Foreground = new SolidColorBrush(Color.Parse(approved ? "#5FD6BC" : "#FFC266"));
     }
 
     private async void OnApproveClick(object? sender, RoutedEventArgs e)
@@ -1297,6 +1298,8 @@ public partial class MainWindow : Window
         ModeCutBtn.Classes.Set("active-toggle", _skipCuts);
         ModeUncutBtn.Classes.Set("active-toggle", !_skipCuts);
         Timeline.ShowOriginal = !_skipCuts;
+        Timeline.FilmView = _skipCuts;
+        SectionLegendPanel.IsVisible = !_skipCuts;
         UpdateProjectHeader();
     }
 
@@ -1817,6 +1820,6 @@ public partial class MainWindow : Window
     private void Announce(string message, bool isError = false)
     {
         StatusText.Text = message;
-        StatusText.Foreground = new SolidColorBrush(Color.Parse(isError ? "#F28B82" : "#9AA6B2"));
+        StatusText.Foreground = new SolidColorBrush(Color.Parse(isError ? "#F28B82" : "#98A1A3"));
     }
 }

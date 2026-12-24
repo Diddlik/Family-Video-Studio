@@ -4,367 +4,410 @@
         x:Class="FamilyVideoStudio.Desktop.MainWindow"
         Title="Family Video Studio"
         Icon="avares://FamilyVideoStudio.Desktop/Assets/app.ico"
-        Width="1420" Height="880"
+        Width="1440" Height="960"
         MinWidth="1264" MinHeight="680">
   <DockPanel LastChildFill="True">
-    <!-- Top Studio Header -->
-    <Border DockPanel.Dock="Top" Background="#141920" BorderBrush="#242C37" BorderThickness="0,0,0,1" Padding="16,10">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-          <Border CornerRadius="8" ClipToBounds="True" Width="36" Height="36" BorderBrush="#2EA08A" BorderThickness="1">
-            <Image Source="avares://FamilyVideoStudio.Desktop/Assets/app-logo.png" Width="36" Height="36" Stretch="UniformToFill" />
-          </Border>
-          <StackPanel>
-            <TextBlock Text="Family Video Studio" FontWeight="SemiBold" FontSize="15" />
-            <TextBlock x:Name="SubtitleText" Text="Smart-Schnitt &amp; GPU-Direktwiedergabe (libmpv)" FontSize="11.5" Foreground="#8B949E" />
-          </StackPanel>
-        </StackPanel>
 
-        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Margin="12,0">
-          <Border Background="#1B222C" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="6" Padding="12,5">
-            <TextBlock x:Name="ProjectTitleBadge" Text="Kein Projekt geöffnet" FontWeight="SemiBold" FontSize="13" />
+    <!-- ===== Kopfzeile ===== -->
+    <Border DockPanel.Dock="Top" Background="{StaticResource Fvs.Surface}" BorderBrush="{StaticResource Fvs.Line}" BorderThickness="0,0,0,1" Padding="16,8">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Border CornerRadius="7" ClipToBounds="True" Width="30" Height="30">
+            <Image Source="avares://FamilyVideoStudio.Desktop/Assets/app-logo.png" Stretch="UniformToFill" />
           </Border>
-          <Border Background="#1B222C" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="6" Padding="10,5">
-            <TextBlock x:Name="DurationBadge" Text="Filmdauer —" FontSize="12.5" Foreground="#9EE0D2" />
-          </Border>
-          <Border Background="#1B222C" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="6" Padding="10,5">
-            <TextBlock x:Name="ApprovalBadge" Text="Freigabe —" FontSize="12.5" Foreground="#9AA6B2" />
-          </Border>
-        </StackPanel>
+          <TextBlock Text="Family Video Studio" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="4,0,8,0" />
+          <!-- MainWindow.axaml.cs schaltet den Untertitel nach Fensterbreite; das neue Layout zeigt ihn nicht. -->
+          <Panel IsVisible="False"><TextBlock x:Name="SubtitleText" /></Panel>
 
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <!-- Rarely used commands sit in two menus, so approval and export stay visible down to 1280 px (ticket 28). -->
-          <Button x:Name="NewProjectBtn" Content="+ Neues Projekt" Classes="accent" Click="OnNewProjectClick" />
-          <Button Content="Projekt ▾" ToolTip.Tip="Ordner, Speichern unter, Versionen">
+          <!-- Projekt: die Liste aus RefreshProjectList() öffnet sich hier statt in der Seitenleiste. -->
+          <Button ToolTip.Tip="Projekt wechseln" HorizontalContentAlignment="Stretch" MinWidth="190">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="ProjectTitleBadge" Text="Projekt öffnen" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+              <TextBlock Grid.Column="1" Text="▾" Margin="12,0,0,0" Foreground="{StaticResource Fvs.TextMuted}" />
+            </Grid>
             <Button.Flyout>
-              <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                <MenuItem x:Name="PickFolderBtn" Header="Ordner …" Click="OnPickFolderClick" />
-                <MenuItem x:Name="RefreshBtn" Header="Projektliste aktualisieren" Click="OnRefreshProjectsClick" />
-                <Separator />
+              <Flyout Placement="BottomEdgeAlignedLeft">
+                <ScrollViewer MaxHeight="420" Width="300">
+                  <StackPanel x:Name="ProjectListPanel" Spacing="4" />
+                </ScrollViewer>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <Button x:Name="NewProjectBtn" Classes="ghost" ToolTip.Tip="Neues Projekt" Click="OnNewProjectClick"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Plus}" /></Button>
+          <Border Classes="sep" />
+          <!-- Der Code schreibt den Text "Rückgängig (3)" in Content. Die Vorlage zeigt dafür das Icon, der Text wird zum Tooltip. -->
+          <Button x:Name="UndoBtn" Classes="ghost" Content="Rückgängig" ToolTip.Tip="{Binding $self.Content}" IsEnabled="False" Click="OnUndoClick">
+            <Button.ContentTemplate>
+              <DataTemplate x:DataType="x:String"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Undo}" /></DataTemplate>
+            </Button.ContentTemplate>
+          </Button>
+          <Button x:Name="RedoBtn" Classes="ghost" Content="Wiederholen" ToolTip.Tip="{Binding $self.Content}" IsEnabled="False" Click="OnRedoClick">
+            <Button.ContentTemplate>
+              <DataTemplate x:DataType="x:String"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Redo}" /></DataTemplate>
+            </Button.ContentTemplate>
+          </Button>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <TextBlock x:Name="ApprovalBadge" Text="" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <Button x:Name="SettingsBtn" Classes="ghost" ToolTip.Tip="Einstellungen: KI-Server, Modell, Projektordner" Click="OnSettingsClick"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Settings}" /></Button>
+          <Button Classes="ghost" ToolTip.Tip="Projektmenü">
+            <Path Classes="icon bold" Data="{StaticResource Fvs.Icon.More}" />
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight">
                 <MenuItem x:Name="SaveAsBtn" Header="Speichern unter …" IsEnabled="False" Click="OnSaveAsClick" />
                 <MenuItem x:Name="VersionsBtn" Header="Versionen …" IsEnabled="False" Click="OnVersionsClick" />
                 <Separator />
+                <MenuItem x:Name="PickFolderBtn" Header="Projektordner wählen …" Click="OnPickFolderClick" />
+                <MenuItem x:Name="RefreshBtn" Header="Projektliste aktualisieren" Click="OnRefreshProjectsClick" />
                 <MenuItem x:Name="SettingsMenuBtn" Header="Einstellungen …" Click="OnSettingsClick" />
+                <Separator />
+                <MenuItem Header="Tastatur">
+                  <MenuItem Header="Abspielen" InputGesture="Space" />
+                  <MenuItem Header="Am Abspielkopf teilen" InputGesture="C" />
+                  <MenuItem Header="Kamera wechseln: 1 bis 9" />
+                  <MenuItem Header="Zoomen: Strg + Mausrad" />
+                  <MenuItem Header="Blättern: Umschalt + Mausrad" />
+                  <MenuItem Header="Ziehen ohne Einrasten: Alt halten" />
+                </MenuItem>
               </MenuFlyout>
             </Button.Flyout>
           </Button>
-          <Button Content="Gestaltung ▾" ToolTip.Tip="Titelkarte, Abspann, Übergänge, Tonspuren">
-            <Button.Flyout>
-              <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                <MenuItem x:Name="IntroCardBtn" Header="Titelkarte …" IsEnabled="False" Click="OnIntroCardClick" ToolTip.Tip="Titelkarte am Filmanfang, auch Vorschaubild der MP4" />
-                <MenuItem x:Name="OutroCardBtn" Header="Abspann …" IsEnabled="False" Click="OnOutroCardClick" ToolTip.Tip="Karte am Filmende" />
-                <MenuItem x:Name="TransitionsBtn" Header="Übergänge …" IsEnabled="False" Click="OnTransitionsClick" ToolTip.Tip="Übergänge bei Kamerawechseln und Kürzungen" />
-                <MenuItem x:Name="AudioTracksBtn" Header="Tonspuren …" IsEnabled="False" Click="OnAudioTracksClick" ToolTip.Tip="Musik oder Kommentar zusätzlich zum Master-Ton" />
-              </MenuFlyout>
-            </Button.Flyout>
-          </Button>
-          <Button x:Name="ApproveBtn" Content="Fassung freigeben" ToolTip.Tip="Gibt die geprüfte Schnittfassung für den Export frei" IsEnabled="False" Click="OnApproveClick" />
-          <Button x:Name="ExportBtn" Content="Exportieren …" IsEnabled="False" Click="OnExportClick" />
-          <Button x:Name="SettingsBtn" Content="⚙" Padding="9,6" ToolTip.Tip="Einstellungen (KI-Server, Modell, Projektordner)" Click="OnSettingsClick" />
+          <Button x:Name="ApproveBtn" ToolTip.Tip="Gibt die geprüfte Schnittfassung für den Export frei" IsEnabled="False" Content="Fassung freigeben" Click="OnApproveClick" />
+          <Button x:Name="ExportBtn" Classes="primary" IsEnabled="False" Click="OnExportClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Export}" /><TextBlock Text="Exportieren" /></StackPanel></Button>
         </StackPanel>
       </Grid>
     </Border>
 
-    <!-- Bottom Status Bar -->
-    <Border DockPanel.Dock="Bottom" Background="#12161C" BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="14,6">
+    <!-- ===== Statuszeile ===== -->
+    <Border DockPanel.Dock="Bottom" Background="{StaticResource Fvs.Surface}" BorderBrush="{StaticResource Fvs.Line}" BorderThickness="0,1,0,0" Padding="16,5">
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock x:Name="StatusText" Text="Wähle links ein lokales Konzertprojekt aus." FontSize="12" Foreground="#9AA6B2" VerticalAlignment="Center" />
-        <TextBlock Text="Leertaste: Play/Pause · Clip-Kante ziehen: Übergang anpassen · 1–9: Kamera (bei Wiedergabe Live-Umschnitt) · C/S: am Abspielkopf teilen · Rechtsklick/Doppelklick Spur: Kamera wechseln · Strg+Mausrad: Zoom · Umschalt+Mausrad: blättern · Alt beim Ziehen: ohne Einrasten · Strg+Z / Strg+Y: Rückgängig / Wiederholen"
-                   Grid.Column="1" FontSize="11.5" Foreground="#6E7A88" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusText" Text="Öffne oben links ein Projekt." FontSize="12" Foreground="{StaticResource Fvs.TextMuted}" TextTrimming="CharacterEllipsis" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="18">
+          <TextBlock x:Name="DurationBadge" FontSize="12" Foreground="{StaticResource Fvs.TextMuted}" />
+          <TextBlock x:Name="ZoomInfoText" FontSize="12" Foreground="{StaticResource Fvs.TextMuted}" />
+        </StackPanel>
       </Grid>
     </Border>
 
-    <!-- Body: monitor area above, timeline below; both share the height and a splitter moves the border (ticket 28). -->
     <Grid x:Name="BodyGrid">
       <Grid.RowDefinitions>
         <RowDefinition Height="3*" MinHeight="300" />
-        <RowDefinition Height="5" />
-        <RowDefinition Height="2*" MinHeight="190" MaxHeight="460" />
+        <RowDefinition Height="4" />
+        <RowDefinition Height="2*" MinHeight="230" MaxHeight="500" />
       </Grid.RowDefinitions>
-    <!-- Bottom Premiere Timeline Dock -->
-    <Border Grid.Row="2" Background="#141920" BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="14,10">
-      <DockPanel>
-        <!-- Cut & Timeline Toolbar -->
-        <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" ItemHeight="34" Margin="0,0,0,6">
-            <Border x:Name="CutLengthBadge" IsVisible="False" Background="#123A33" BorderBrush="#2F7D6E" BorderThickness="1" CornerRadius="6"
-                    Padding="10,4" Margin="0,0,12,0" VerticalAlignment="Center">
-              <TextBlock x:Name="CutLengthText" FontSize="12.5" FontWeight="SemiBold" Foreground="#9EE0D2" VerticalAlignment="Center" />
-            </Border>
-            <Button x:Name="TrimStartHereBtn" Content="Anfang hier" Margin="0,0,6,0" IsEnabled="False" Click="OnTrimStartHereClick" />
-            <Button x:Name="TrimEndHereBtn" Content="Ende hier" Margin="0,0,12,0" IsEnabled="False" Click="OnTrimEndHereClick" />
-            <Button x:Name="SetInBtn" Content="In [" Margin="0,0,4,0" IsEnabled="False" Click="OnSetInClick" />
-            <Button x:Name="SetOutBtn" Content="Out ]" Margin="0,0,6,0" IsEnabled="False" Click="OnSetOutClick" />
-            <Button x:Name="CutSelectionBtn" Content="✂ Bereich entfernen" Classes="danger" Margin="0,0,6,0" IsEnabled="False" Click="OnCutSelectionClick" />
-            <Button x:Name="ClearSelectionBtn" Content="Auswahl ×" Margin="0,0,6,0" IsEnabled="False" Click="OnClearSelectionClick" />
-            <Button x:Name="InspectRangeBtn" Content="🔍 Warum entfernt?" Margin="0,0,10,0" IsEnabled="False" Click="OnInspectRangeClick"
-                    ToolTip.Tip="Zeigt Gründe für entfernte Abschnitte, fragt die KI und übernimmt einzelne Clips in die Zeitleiste" />
-            <Button x:Name="ProtectMusicBtn" Content="Als Musik schützen" Margin="0,0,10,0" IsEnabled="False" Click="OnProtectMusicClick" />
-            <Button x:Name="SplitBtn" Content="Am Abspielkopf teilen (C)" Margin="0,0,10,0" IsEnabled="False" Click="OnSplitAtPlayheadClick"
-                    ToolTip.Tip="Teilt den Clip am Abspielkopf. Danach tauscht 1–9 nur noch den Teil unter dem Abspielkopf." />
-            <Button x:Name="UndoBtn" Content="↩ Rückgängig" Margin="0,0,4,0" ToolTip.Tip="Strg+Z" IsEnabled="False" Click="OnUndoClick" />
-            <Button x:Name="RedoBtn" Content="↪ Wiederholen" Margin="0,0,10,0" IsEnabled="False" Click="OnRedoClick" ToolTip.Tip="Strg+Y oder Strg+Umschalt+Z" />
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0,0,0">
-              <TextBlock Text="Grund:" Foreground="#8B949E" VerticalAlignment="Center" FontSize="12" />
-              <ComboBox x:Name="CutKindBox" SelectedIndex="0" Width="110">
-                <ComboBoxItem Content="Pause" Tag="break" />
-                <ComboBoxItem Content="Ansage" Tag="announcement" />
-                <ComboBoxItem Content="Applaus" Tag="applause" />
-              </ComboBox>
+
+      <!-- ===== Oben: Monitor links, Bearbeiten rechts ===== -->
+      <Grid Grid.Row="0" ColumnDefinitions="*,340">
+
+        <Grid x:Name="CenterGrid" Margin="16,0">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="36" />
+            <RowDefinition Height="*" MinHeight="160" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+
+          <!-- Steht über dem Bild: das native libmpv-Fenster verdeckt alles, was Avalonia darüber zeichnet. -->
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock x:Name="MonitorHudText" Text="Bereit" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <!-- Nur in "Ganze Aufnahme": gehört das Bild am Abspielkopf zum Film? -->
+            <StackPanel x:Name="OriginalOverlayPanel" Grid.Column="1" Orientation="Horizontal" Spacing="4" IsVisible="False" Margin="12,0,0,0">
+              <Border x:Name="OriginalStatusPill" CornerRadius="5" BorderThickness="1" Padding="9,3" VerticalAlignment="Center">
+                <TextBlock x:Name="OriginalStatusText" Text="Im Film" FontSize="12" FontWeight="SemiBold" />
+              </Border>
+              <Button x:Name="OriginalQuickToggleBtn" Classes="ghost" MinHeight="30" Content="Entfernen" Click="OnOriginalQuickToggleClick" />
+              <Button x:Name="OriginalInspectBtn" Classes="ghost" ToolTip.Tip="Bereich prüfen und Clips daraus wählen" MinHeight="30" IsVisible="False" Content="Warum entfernt?" Click="OnOriginalInspectCutClick" />
             </StackPanel>
+          </Grid>
 
-          <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="12,0,0,0">
-            <TextBlock Text="Zoom:" Foreground="#8B949E" VerticalAlignment="Center" FontSize="12" Margin="0,0,4,0" />
-            <Button x:Name="ZoomFitBtn" Content="Ganzes Projekt" Padding="8,4" Click="OnZoomFitClick" ToolTip.Tip="Zeigt das ganze Konzert" />
-            <Button x:Name="ZoomSelectionBtn" Content="Zoom auf Auswahl" Padding="8,4" Click="OnZoomSelectionClick" IsEnabled="False" ToolTip.Tip="Zeigt die Auswahl bildschirmfüllend" />
-            <Button x:Name="ZoomOutBtn" Content="−" Padding="10,4" Click="OnZoomStepClick" Tag="0.5" ToolTip.Tip="Herauszoomen (Strg+Mausrad)" />
-            <Button x:Name="ZoomInBtn" Content="+" Padding="10,4" Click="OnZoomStepClick" Tag="2" ToolTip.Tip="Hineinzoomen (Strg+Mausrad)" />
-            <Button x:Name="ZoomFramesBtn" Content="Frames" Padding="8,4" Click="OnZoomFramesClick" ToolTip.Tip="Zoomt bis auf einzelne Frames" />
-            <TextBlock x:Name="ZoomInfoText" Text="" Foreground="#8B949E" VerticalAlignment="Center" FontSize="11.5" MinWidth="92" Margin="4,0,6,0" />
-            <CheckBox x:Name="FollowPlayheadCheck" Content="Abspielkopf folgen" IsChecked="True" FontSize="12"
-                      IsCheckedChanged="OnFollowPlayheadChanged" ToolTip.Tip="Beim Abspielen blättert die Zeitleiste mit dem Abspielkopf mit" />
-          </StackPanel>
-        </WrapPanel>
-
-        <!-- Scrollable 60-fps Skia Multi-Track Timeline -->
-        <WrapPanel x:Name="SectionLegendPanel" DockPanel.Dock="Bottom" Orientation="Horizontal" />
-        <Border Background="#0E1217" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="6">
-          <DockPanel>
-            <ScrollBar x:Name="TimelineHScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" Minimum="0" Maximum="0" AllowAutoHide="False" />
-            <ScrollViewer x:Name="TimelineScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-              <controls:TimelineControl x:Name="Timeline" />
-            </ScrollViewer>
-          </DockPanel>
-        </Border>
-      </DockPanel>
-    </Border>
-
-      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="#242C37" ToolTip.Tip="Ziehen: Platz zwischen Monitor und Zeitleiste verteilen" />
-
-    <!-- Main Split: Left Sidebar + Center GPU Monitor -->
-    <Grid Grid.Row="0" ColumnDefinitions="340,*">
-      <!-- Left Sidebar: Projects + Smart-Cut & KI-Regie + Live Brightness -->
-      <Border Grid.Column="0" Background="#131820" BorderBrush="#242C37" BorderThickness="0,0,1,0" Padding="12">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel Spacing="10">
-            <TextBlock Text="LOKALE PROJEKTE" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" Margin="2,0,0,0" />
-            <Border MaxHeight="140">
-              <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="ProjectListPanel" Spacing="5" />
-              </ScrollViewer>
-            </Border>
-
-            <!-- Title of the timeline's title track (Ticket 23), built in MainWindow.Titles.cs -->
-            <Border x:Name="TitlePanelHost" IsVisible="False" Background="#1B1626" BorderBrush="#6D3FA8" BorderThickness="1" CornerRadius="6" Padding="10" />
-
-            <!-- Smart-Cut & KI-Regie -->
-            <Border BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="0,10,0,0">
-              <TextBlock Text="SMART-SCHNITT &amp; KI-REGIE (LOKAL)" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" />
-            </Border>
-            <Border Background="#19202A" BorderBrush="#27313F" BorderThickness="1" CornerRadius="6" Padding="10">
-              <StackPanel Spacing="8">
-                <ComboBox x:Name="PresetBox" HorizontalAlignment="Stretch" SelectionChanged="OnPresetSelectionChanged" />
-                <TextBlock x:Name="PresetDescriptionText" FontSize="11.5" Foreground="#9AA6B2" TextWrapping="Wrap" />
-                <Grid x:Name="TargetDurationRow" ColumnDefinitions="*,Auto" IsVisible="False">
-                  <TextBlock Text="Zielzeit (Min., leer = Auto):" FontSize="11.5" Foreground="#B8C4D0" VerticalAlignment="Center" />
-                  <TextBox x:Name="TargetMinutesBox" Grid.Column="1" Width="76" Watermark="z. B. 15" Padding="6,4" FontSize="12" />
-                </Grid>
-
-                <!-- Free German Director Prompt -->
-                <StackPanel Spacing="4">
-                  <TextBlock Text="Regie-Prompt (optional, nutzt lokale KI):" FontSize="11.5" Foreground="#B8C4D0" />
-                  <!-- Prompt templates and the direction history (Ticket 14), built in MainWindow.Prompts.cs -->
-                  <Grid ColumnDefinitions="*,Auto,Auto">
-                    <ComboBox x:Name="PromptTemplateBox" HorizontalAlignment="Stretch" PlaceholderText="Vorlage einfügen …" FontSize="12"
-                              SelectionChanged="OnPromptTemplateSelected" />
-                    <Button x:Name="PromptTemplateMenuBtn" Grid.Column="1" Content="Vorlagen ▾" Padding="7,4" FontSize="11.5" Margin="5,0,0,0"
-                            ToolTip.Tip="Prompt als Vorlage speichern, überschreiben, umbenennen oder löschen" Click="OnPromptTemplateMenuClick" />
-                    <Button x:Name="PromptHistoryBtn" Grid.Column="2" Content="Verlauf" Padding="7,4" FontSize="11.5" Margin="5,0,0,0"
-                            ToolTip.Tip="Frühere KI-Regie-Läufe dieses Projekts" Click="OnPromptHistoryClick" />
-                  </Grid>
-                  <TextBox x:Name="DirectorPromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="96" FontSize="12"
-                           ScrollViewer.VerticalScrollBarVisibility="Auto"
-                           Watermark="Standardprompt wird je nach gewähltem Preset automatisch angezeigt und kann hier angepasst werden …" />
-                </StackPanel>
-
-                <!-- Local AI Status & Quick Actions (full configuration lives in SettingsDialog) -->
-                <Grid ColumnDefinitions="*,Auto,Auto">
-                  <TextBlock x:Name="AiCatalogStatusText" Text="KI-Server wird geprüft …" FontSize="11" Foreground="#8B949E" VerticalAlignment="Center" TextWrapping="Wrap" />
-                  <Button x:Name="RebuildCatalogBtn" Grid.Column="1" Content="👁 Szenen" Padding="7,3" FontSize="11" Margin="5,0,0,0"
-                          ToolTip.Tip="Vision-Szenenkatalog für dieses Projekt neu erstellen" IsEnabled="False" Click="OnRebuildCatalogClick" />
-                  <Button x:Name="AiSettingsQuickBtn" Grid.Column="2" Content="⚙" Padding="7,3" FontSize="11" Margin="5,0,0,0"
-                          ToolTip.Tip="KI-Einstellungen öffnen" Click="OnSettingsClick" />
-                </Grid>
-
-                <Button x:Name="ApplySmartCutBtn" Content="✨ Smart- / KI-Schnitt anwenden" Classes="accent" HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Center" IsEnabled="False" Click="OnApplySmartCutClick" />
-
-                <StackPanel x:Name="AnalysisProgressPanel" IsVisible="False" Spacing="4">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock x:Name="AnalysisProgressText" FontSize="11.5" Foreground="#9EE0D2" TextWrapping="Wrap" VerticalAlignment="Center" />
-                    <Button x:Name="CancelAnalysisBtn" Grid.Column="1" Content="Stop" Padding="6,2" FontSize="11" Margin="6,0,0,0" Click="OnCancelAnalysisClick" />
-                  </Grid>
-                  <ProgressBar x:Name="AnalysisProgressBar" Minimum="0" Maximum="100" Height="6" Foreground="#2EA08A" />
-                </StackPanel>
-              </StackPanel>
-            </Border>
-
-            <!-- Synchronisation & Master-Ton (Ticket 17) -->
-            <Border BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="0,10,0,0">
-              <TextBlock Text="SYNCHRONISATION &amp; MASTER-TON" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" />
-            </Border>
-            <Border Background="#19202A" BorderBrush="#27313F" BorderThickness="1" CornerRadius="6" Padding="10">
-              <StackPanel x:Name="SyncPanel" Spacing="7" IsEnabled="False">
-                <TextBlock Text="Bevorzugte Tonquelle (Zeitbasis):" FontSize="11.5" Foreground="#B8C4D0" />
-                <ComboBox x:Name="MasterBox" HorizontalAlignment="Stretch" SelectionChanged="OnMasterSelectionChanged" />
-                <TextBlock Text="Quelldatei:" FontSize="11.5" Foreground="#B8C4D0" />
-                <ComboBox x:Name="SyncSourceBox" HorizontalAlignment="Stretch" SelectionChanged="OnSyncSourceSelectionChanged" />
-                <TextBlock x:Name="SyncSourceStatusText" FontSize="11" Foreground="#9AA6B2" TextWrapping="Wrap" />
-                <Grid ColumnDefinitions="Auto,*">
-                  <TextBlock Text="Tonstream:" FontSize="11.5" Foreground="#B8C4D0" VerticalAlignment="Center" Margin="0,0,6,0" />
-                  <ComboBox x:Name="AudioStreamBox" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnAudioStreamSelectionChanged" />
-                </Grid>
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="Zeit in der Quelldatei (s):" FontSize="11.5" Foreground="#B8C4D0" VerticalAlignment="Center" />
-                  <TextBox x:Name="SourceTimeBox" Grid.Column="1" Width="86" Watermark="z. B. 12,48" Padding="6,4" FontSize="12" />
-                </Grid>
-                <WrapPanel Orientation="Horizontal">
-                  <Button x:Name="SetSyncPointBtn" Content="Punkt am Abspielkopf" Padding="7,4" FontSize="11.5" Margin="0,0,4,4"
-                          ToolTip.Tip="Die eingegebene Quellzeit gehört zur Projektzeit am Abspielkopf. Ein Punkt korrigiert den Versatz, zwei auch die Drift."
-                          Click="OnSetSyncPointClick" />
-                  <Button x:Name="CompareSyncBtn" Content="Im Monitor ausrichten" Padding="7,4" FontSize="11.5" Margin="0,0,4,4"
-                          ToolTip.Tip="Links die Zeitbasis am Abspielkopf, rechts die Quelldatei an der eingegebenen Zeit"
-                          Click="OnCompareSyncClick" />
-                  <Button x:Name="ClearSyncPointsBtn" Content="Punkte löschen" Padding="7,4" FontSize="11.5" Margin="0,0,4,4" Click="OnClearSyncPointsClick" />
-                </WrapPanel>
-                <WrapPanel x:Name="SourceNudgePanel" Orientation="Horizontal" IsVisible="False">
-                  <Button Content="−1 s" Padding="6,3" FontSize="11" Margin="0,0,4,0" Tag="-1" Click="OnSourceNudgeClick" />
-                  <Button Content="−1 Fr" Padding="6,3" FontSize="11" Margin="0,0,4,0" Tag="-0.04" Click="OnSourceNudgeClick" />
-                  <Button Content="+1 Fr" Padding="6,3" FontSize="11" Margin="0,0,4,0" Tag="0.04" Click="OnSourceNudgeClick" />
-                  <Button Content="+1 s" Padding="6,3" FontSize="11" Margin="0,0,4,0" Tag="1" Click="OnSourceNudgeClick" />
-                </WrapPanel>
-                <TextBlock Text="Tonlücken der bevorzugten Quelle:" FontSize="11.5" Foreground="#B8C4D0" Margin="0,4,0,0" />
-                <StackPanel x:Name="GapPanel" Spacing="6" />
-              </StackPanel>
-            </Border>
-
-            <!-- Brightness per Recording -->
-            <Border BorderBrush="#242C37" BorderThickness="0,1,0,0" Padding="0,10,0,0">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="HELLIGKEIT PRO AUFNAHME" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" VerticalAlignment="Center" />
-                <Button x:Name="ResetAllBrightnessBtn" Grid.Column="1" Content="Alle 0 %" Padding="7,3" FontSize="11" IsEnabled="False" Click="OnResetAllBrightnessClick" />
-              </Grid>
-            </Border>
-            <StackPanel x:Name="BrightnessPanel" Spacing="8" />
-          </StackPanel>
-        </ScrollViewer>
-      </Border>
-
-      <!-- Center Stage: GPU Video Viewport + Transport -->
-      <Grid x:Name="CenterGrid" Grid.Column="1" Margin="16,12,16,12">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="*" MinHeight="160" />
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <Border Grid.Row="0" Background="#07090C" BorderBrush="#262F3B" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
-          <Grid RowDefinitions="Auto,*">
-            <!-- Airspace-safe Monitor Status & Original Overlay Bar -->
-            <Border Grid.Row="0" Background="#10151C" BorderBrush="#262F3B" BorderThickness="0,0,0,1" Padding="10,6">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock x:Name="MonitorHudText" Text="Bereit" FontSize="12.5" Foreground="#E6EDF3" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
-                <StackPanel x:Name="OriginalOverlayPanel" Grid.Column="1" Orientation="Horizontal" Spacing="6" IsVisible="False" VerticalAlignment="Center">
-                  <Border x:Name="OriginalStatusPill" Background="#154D38" BorderBrush="#34D399" BorderThickness="1" CornerRadius="5" Padding="8,3" VerticalAlignment="Center">
-                    <TextBlock x:Name="OriginalStatusText" Text="✓ IM ENDCLIP ENTHALTEN" FontSize="11" FontWeight="Bold" Foreground="#FFFFFF" />
-                  </Border>
-                  <Button x:Name="OriginalQuickToggleBtn" Content="✂ Clip entfernen" Padding="8,3" FontSize="11" Click="OnOriginalQuickToggleClick" />
-                  <Button x:Name="OriginalInspectBtn" Content="🔍" Padding="6,3" FontSize="11" ToolTip.Tip="Bereich prüfen &amp; Clips wählen" IsVisible="False" Click="OnOriginalInspectCutClick" />
-                </StackPanel>
-              </Grid>
-            </Border>
-
-            <Grid Grid.Row="1">
+          <Border Grid.Row="1" Background="Black">
+            <Grid>
               <controls:MpvVideoHost x:Name="VideoHost" />
 
-              <!-- True On-the-Fly Dual-libmpv GPU Split Preview while rolling a cut seam -->
-              <Grid x:Name="DualPreviewGrid" IsVisible="False" RowDefinitions="Auto,*" Background="#090C10">
-                <Grid Grid.Row="0" ColumnDefinitions="*,2,*" Background="#131820">
-                  <Border Grid.Column="0" Padding="10,6" BorderBrush="#262F3B" BorderThickness="0,0,0,1">
-                    <TextBlock x:Name="LeftPreviewBadge" Text="DAVOR" FontSize="12" FontWeight="SemiBold" Foreground="#9EE0D2" />
-                  </Border>
-                  <Border Grid.Column="1" Background="#5CE6F5" />
-                  <Border Grid.Column="2" Padding="10,6" BorderBrush="#262F3B" BorderThickness="0,0,0,1">
-                    <TextBlock x:Name="RightPreviewBadge" Text="DANACH" FontSize="12" FontWeight="SemiBold" Foreground="#C8F5FF" />
-                  </Border>
+              <!-- Bild davor und danach, solange eine Schnittkante gezogen wird -->
+              <Grid x:Name="DualPreviewGrid" IsVisible="False" RowDefinitions="Auto,*" Background="Black">
+                <Grid Grid.Row="0" ColumnDefinitions="*,2,*" Background="{StaticResource Fvs.SurfaceDeep}">
+                  <TextBlock x:Name="LeftPreviewBadge" Text="Davor" Margin="10,6" FontWeight="SemiBold" />
+                  <Border Grid.Column="1" Background="{StaticResource Fvs.Mark}" />
+                  <TextBlock x:Name="RightPreviewBadge" Grid.Column="2" Text="Danach" Margin="10,6" FontWeight="SemiBold" />
                 </Grid>
                 <Grid Grid.Row="1" ColumnDefinitions="*,2,*">
                   <controls:MpvVideoHost x:Name="LeftPreviewHost" Grid.Column="0" />
-                  <Border Grid.Column="1" Background="#5CE6F5" />
+                  <Border Grid.Column="1" Background="{StaticResource Fvs.Mark}" />
                   <controls:MpvVideoHost x:Name="RightPreviewHost" Grid.Column="2" />
                 </Grid>
               </Grid>
 
-              <!-- Preview blocked by the validator: native video hosts are hidden so this stays visible -->
-              <Border x:Name="PreviewBlockedBanner" IsVisible="False"
-                      HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560"
-                      Background="#EE161C24" BorderBrush="#D29922" BorderThickness="1" CornerRadius="8" Padding="20">
+              <Border x:Name="PreviewBlockedBanner" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560"
+                      Background="{StaticResource Fvs.MarkDeep}" CornerRadius="10" Padding="22">
                 <StackPanel Spacing="10">
-                  <TextBlock Text="Vorschau gesperrt" FontSize="16" FontWeight="SemiBold" Foreground="#F2CC60" />
-                  <TextBlock x:Name="PreviewBlockedText" TextWrapping="Wrap" Foreground="#C9D1D9" FontSize="13" />
-                  <Button x:Name="PreviewBlockedResyncBtn" Content="Jetzt neu synchronisieren" HorizontalAlignment="Left"
-                          Padding="12,6" Click="OnPreviewBlockedResyncClick" />
+                  <TextBlock Classes="h1" Text="Vorschau gesperrt" Foreground="{StaticResource Fvs.Mark}" />
+                  <TextBlock x:Name="PreviewBlockedText" TextWrapping="Wrap" />
+                  <Button x:Name="PreviewBlockedResyncBtn" Classes="mark" HorizontalAlignment="Left" Content="Jetzt neu synchronisieren" Click="OnPreviewBlockedResyncClick" />
                 </StackPanel>
               </Border>
 
-              <!-- Missing libmpv info banner (hidden when libmpv is active) -->
-              <Border x:Name="MpvMissingBanner" IsVisible="False"
-                      HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"
-                      Background="#EE161C24" BorderBrush="#B94138" BorderThickness="1" CornerRadius="8" Padding="20">
+              <Border x:Name="MpvMissingBanner" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"
+                      Background="{StaticResource Fvs.Raised}" CornerRadius="10" Padding="22">
                 <StackPanel Spacing="8">
-                  <TextBlock Text="libmpv-2.dll noch nicht gefunden" FontSize="16" FontWeight="SemiBold" Foreground="#FFBCB6" />
-                  <TextBlock x:Name="MpvMissingText" TextWrapping="Wrap" Foreground="#C9D1D9" FontSize="13" />
+                  <TextBlock Classes="h1" Text="libmpv-2.dll fehlt" Foreground="{StaticResource Fvs.Error}" />
+                  <TextBlock x:Name="MpvMissingText" TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
             </Grid>
-          </Grid>
-        </Border>
+          </Border>
 
-        <!-- Transport Bar -->
-        <!-- Multicam: all cameras at the playhead (Ticket 12) -->
-        <Border x:Name="MulticamBorder" Grid.Row="1" IsVisible="False" Background="#141920" BorderBrush="#242C37" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,8,0,0">
-          <StackPanel Spacing="4">
-            <TextBlock Text="MULTICAM AM ABSPIELKOPF · Klick oder 1–9 tauscht (Auswahl, sonst Clip) · bei Wiedergabe Live-Umschnitt · C teilt"
-                       FontSize="11" Foreground="#7F8C9A" />
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-              <StackPanel x:Name="MulticamPanel" Orientation="Horizontal" />
-            </ScrollViewer>
-          </StackPanel>
-        </Border>
-
-        <Border Grid.Row="2" Background="#141920" BorderBrush="#242C37" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,8,0,0">
-          <Grid ColumnDefinitions="*,Auto">
-            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-              <Button x:Name="PlayPauseBtn" Content="▶ Abspielen" Classes="accent" Margin="0,0,8,0" IsEnabled="False" Click="OnPlayPauseClick" />
-              <Button x:Name="JumpStartBtn" Content="⏮" Margin="0,0,4,0" IsEnabled="False" Click="OnJumpStartClick" />
-              <Button x:Name="Back5Btn" Content="−5 s" Margin="0,0,4,0" IsEnabled="False" Click="OnStepClick" Tag="-5" />
-              <Button x:Name="Back1Btn" Content="−1 s" Margin="0,0,4,0" IsEnabled="False" Click="OnStepClick" Tag="-1" />
-              <Button x:Name="BackFrameBtn" Content="−1 Fr" Margin="0,0,4,0" IsEnabled="False" Click="OnFrameStepClick" Tag="-1" />
-              <Button x:Name="FwdFrameBtn" Content="+1 Fr" Margin="0,0,4,0" IsEnabled="False" Click="OnFrameStepClick" Tag="1" />
-              <Button x:Name="Fwd1Btn" Content="+1 s" Margin="0,0,4,0" IsEnabled="False" Click="OnStepClick" Tag="1" />
-              <Button x:Name="Fwd5Btn" Content="+5 s" Margin="0,0,10,0" IsEnabled="False" Click="OnStepClick" Tag="5" />
-              <Button x:Name="CheckCutBtn" Content="✂ Schnitt prüfen" Margin="0,0,8,0" IsEnabled="False" Click="OnCheckCutClick" />
-            </WrapPanel>
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Button x:Name="ModeCutBtn" Content="Gekürzt" Classes="active-toggle" Padding="9,5" Click="OnModeCutClick" />
-              <Button x:Name="ModeUncutBtn" Content="Original" Padding="9,5" Click="OnModeUncutClick" />
-              <Border Width="1" Background="#2B3440" Margin="4,2" />
-              <Button x:Name="BrightAfterBtn" Content="Helligkeit: Nachher" Classes="active-toggle" Padding="9,5" Click="OnBrightAfterClick" />
-              <Button x:Name="BrightBeforeBtn" Content="Vorher" Padding="9,5" Click="OnBrightBeforeClick" />
+          <!-- Wiedergabe -->
+          <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" Margin="0,10">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+              <Button x:Name="JumpStartBtn" Classes="ghost" ToolTip.Tip="Zum Anfang" IsEnabled="False" Click="OnJumpStartClick"><Path Classes="icon" Data="{StaticResource Fvs.Icon.ToStart}" /></Button>
+              <Button x:Name="Back5Btn" Classes="ghost" IsEnabled="False" Tag="-5" Content="−5 s" Click="OnStepClick" />
+              <Button x:Name="Back1Btn" Classes="ghost" IsEnabled="False" Tag="-1" Content="−1 s" Click="OnStepClick" />
+              <Button x:Name="BackFrameBtn" Classes="ghost" ToolTip.Tip="Ein Bild zurück" IsEnabled="False" Tag="-1" Click="OnFrameStepClick"><Path Classes="icon" Data="{StaticResource Fvs.Icon.FrameBack}" /></Button>
+              <!-- Der Code setzt Content auf "▶ Abspielen" oder "⏸ Pause"; die Vorlage zeigt das passende Icon. -->
+              <Button x:Name="PlayPauseBtn" Classes="play" Content="▶ Abspielen" ToolTip.Tip="Leertaste" IsEnabled="False" Click="OnPlayPauseClick">
+                <Button.ContentTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Panel>
+                      <Path Classes="icon solid" Data="{StaticResource Fvs.Icon.Play}"
+                            IsVisible="{Binding Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter='⏸ Pause'}" />
+                      <Path Classes="icon solid" Data="{StaticResource Fvs.Icon.Pause}"
+                            IsVisible="{Binding Converter={x:Static ObjectConverters.Equal}, ConverterParameter='⏸ Pause'}" />
+                    </Panel>
+                  </DataTemplate>
+                </Button.ContentTemplate>
+              </Button>
+              <Button x:Name="FwdFrameBtn" Classes="ghost" ToolTip.Tip="Ein Bild vor" IsEnabled="False" Tag="1" Click="OnFrameStepClick"><Path Classes="icon" Data="{StaticResource Fvs.Icon.FrameForward}" /></Button>
+              <Button x:Name="Fwd1Btn" Classes="ghost" IsEnabled="False" Tag="1" Content="+1 s" Click="OnStepClick" />
+              <Button x:Name="Fwd5Btn" Classes="ghost" IsEnabled="False" Tag="5" Content="+5 s" Click="OnStepClick" />
             </StackPanel>
+            <Button x:Name="CheckCutBtn" ToolTip.Tip="Spielt die Stelle rund um den nächsten Schnitt" IsEnabled="False" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnCheckCutClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Eye}" /><TextBlock Text="Schnitt prüfen" /></StackPanel></Button>
           </Grid>
+
+          <!-- Kameras: nur bei mehreren Aufnahmen (MainWindow.Cameras.cs) -->
+          <Border x:Name="MulticamBorder" Grid.Row="3" IsVisible="False" Padding="0,0,0,10">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+              <StackPanel x:Name="MulticamPanel" Orientation="Horizontal" HorizontalAlignment="Center" />
+            </ScrollViewer>
+          </Border>
+        </Grid>
+
+        <!-- Bearbeiten: vier Reiter statt einer langen Seitenleiste -->
+        <Border Grid.Column="1" Background="{StaticResource Fvs.Surface}" BorderBrush="{StaticResource Fvs.Line}" BorderThickness="1,0,0,0">
+          <TabControl x:Name="InspectorTabs" Classes="inspector">
+
+            <TabItem>
+            <TabItem.Header>
+              <StackPanel Classes="tab"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Director}" /><TextBlock Text="Regie" /></StackPanel>
+            </TabItem.Header>
+            <ScrollViewer>
+              <StackPanel Classes="page">
+                <StackPanel Classes="field">
+                  <TextBlock Text="Anlass" />
+                  <ComboBox x:Name="PresetBox" SelectionChanged="OnPresetSelectionChanged" />
+                  <TextBlock x:Name="PresetDescriptionText" Classes="muted" />
+                </StackPanel>
+                <Grid x:Name="TargetDurationRow" ColumnDefinitions="*,Auto" IsVisible="False">
+                  <TextBlock Text="Gewünschte Länge in Minuten" VerticalAlignment="Center" />
+                  <TextBox x:Name="TargetMinutesBox" Grid.Column="1" Width="84" Watermark="Auto" />
+                </Grid>
+                <StackPanel Classes="field">
+                  <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBlock Text="Was ist dir wichtig?" VerticalAlignment="Center" />
+                    <Button x:Name="PromptTemplateMenuBtn" Classes="link" ToolTip.Tip="Prompt als Vorlage speichern, umbenennen oder löschen" Grid.Column="1" Content="Vorlagen" Click="OnPromptTemplateMenuClick" />
+                    <Button x:Name="PromptHistoryBtn" Classes="link" ToolTip.Tip="Frühere KI-Läufe dieses Projekts" Grid.Column="2" Margin="8,0,0,0" Content="Verlauf" Click="OnPromptHistoryClick" />
+                  </Grid>
+                  <TextBox x:Name="DirectorPromptBox" AcceptsReturn="True" TextWrapping="Wrap" Height="150" VerticalContentAlignment="Top"
+                           ScrollViewer.VerticalScrollBarVisibility="Auto"
+                           Watermark="Der Standardtext des Anlasses erscheint hier und lässt sich anpassen." />
+                  <ComboBox x:Name="PromptTemplateBox" PlaceholderText="Vorlage einfügen …" SelectionChanged="OnPromptTemplateSelected" />
+                </StackPanel>
+                <Button x:Name="ApplySmartCutBtn" Classes="ai" IsEnabled="False" HorizontalAlignment="Stretch" Click="OnApplySmartCutClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Director}" /><TextBlock Text="Neu schneiden lassen" /></StackPanel></Button>
+                <StackPanel x:Name="AnalysisProgressPanel" IsVisible="False" Spacing="8">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="AnalysisProgressText" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    <Button x:Name="CancelAnalysisBtn" Grid.Column="1" Margin="8,0,0,0" Content="Stop" Click="OnCancelAnalysisClick" />
+                  </Grid>
+                  <ProgressBar x:Name="AnalysisProgressBar" Minimum="0" Maximum="100" Height="6" />
+                </StackPanel>
+                <Border Classes="rule" />
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                  <TextBlock x:Name="AiCatalogStatusText" Classes="muted" Text="KI-Server wird geprüft …" VerticalAlignment="Center" />
+                  <Button x:Name="RebuildCatalogBtn" Classes="link" ToolTip.Tip="Szenenkatalog für dieses Projekt neu erstellen" IsEnabled="False" Grid.Column="1" Margin="8,0,0,0" Content="Neu analysieren" Click="OnRebuildCatalogClick" />
+                  <!-- Wird vom Code als "accent" markiert, solange kein Modell erreichbar ist -->
+                  <Button x:Name="AiSettingsQuickBtn" Classes="ghost" ToolTip.Tip="KI-Einstellungen" Grid.Column="2" Click="OnSettingsClick"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Settings}" /></Button>
+                </Grid>
+              </StackPanel>
+            </ScrollViewer>
+            </TabItem>
+
+            <TabItem x:Name="ClipTab">
+            <TabItem.Header>
+              <StackPanel Classes="tab"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Clip}" /><TextBlock Text="Clip" /></StackPanel>
+            </TabItem.Header>
+            <ScrollViewer>
+              <StackPanel Classes="page">
+                <!-- Gefüllt in MainWindow.Redesign.cs: Clip oder entfernter Bereich am Abspielkopf -->
+                <StackPanel Spacing="4">
+                  <TextBlock x:Name="ClipTitleText" Classes="h1" Text="Kein Clip" TextWrapping="Wrap" />
+                  <TextBlock x:Name="ClipReasonText" TextWrapping="Wrap" />
+                </StackPanel>
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                  <TextBlock Text="Länge" Foreground="{StaticResource Fvs.TextMuted}" Margin="0,0,0,8" />
+                  <TextBlock x:Name="ClipLengthText" Grid.Column="1" />
+                  <TextBlock Grid.Row="1" Text="In der Aufnahme bei" Foreground="{StaticResource Fvs.TextMuted}" />
+                  <TextBlock x:Name="ClipPositionText" Grid.Row="1" Grid.Column="1" />
+                </Grid>
+                <Button x:Name="ClipToggleBtn" IsEnabled="False" HorizontalAlignment="Stretch" Content="Aus dem Film entfernen" Click="OnClipToggleClick" />
+                <Button x:Name="ClipInspectBtn" ToolTip.Tip="Gründe ansehen, die KI fragen und einzelne Clips aufnehmen" HorizontalAlignment="Stretch" IsVisible="False" Content="Warum entfernt?" Click="OnOriginalInspectCutClick" />
+                <Button x:Name="TransitionsBtn" ToolTip.Tip="Übergänge bei Kamerawechseln und Kürzungen" IsEnabled="False" HorizontalAlignment="Stretch" Content="Übergänge …" Click="OnTransitionsClick" />
+              </StackPanel>
+            </ScrollViewer>
+            </TabItem>
+
+            <TabItem x:Name="TitleTab">
+            <TabItem.Header>
+              <StackPanel Classes="tab"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Title}" /><TextBlock Text="Titel" /></StackPanel>
+            </TabItem.Header>
+            <ScrollViewer>
+              <StackPanel Classes="page">
+                <!-- Inhalt aus MainWindow.Titles.cs -->
+                <Border x:Name="TitlePanelHost" IsVisible="False" />
+                <TextBlock Classes="muted" Text="Neuer Titel: Doppelklick in die Titelspur." />
+                <UniformGrid Columns="2">
+                  <Button x:Name="IntroCardBtn" ToolTip.Tip="Karte am Filmanfang, auch Vorschaubild der MP4" IsEnabled="False" HorizontalAlignment="Stretch" Margin="0,0,4,0" Content="Titelkarte …" Click="OnIntroCardClick" />
+                  <Button x:Name="OutroCardBtn" ToolTip.Tip="Karte am Filmende" IsEnabled="False" HorizontalAlignment="Stretch" Margin="4,0,0,0" Content="Abspann …" Click="OnOutroCardClick" />
+                </UniformGrid>
+              </StackPanel>
+            </ScrollViewer>
+            </TabItem>
+
+            <TabItem>
+            <TabItem.Header>
+              <StackPanel Classes="tab"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Sound}" /><TextBlock Text="Ton, Licht" /></StackPanel>
+            </TabItem.Header>
+            <ScrollViewer>
+              <StackPanel Classes="page">
+                <StackPanel x:Name="SyncPanel" Spacing="12" IsEnabled="False">
+                  <StackPanel Classes="field">
+                    <TextBlock Text="Ton kommt von" />
+                    <ComboBox x:Name="MasterBox" SelectionChanged="OnMasterSelectionChanged" />
+                  </StackPanel>
+                  <Expander Header="Von Hand abgleichen" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="10">
+                      <StackPanel Classes="field">
+                        <TextBlock Text="Quelldatei" />
+                        <ComboBox x:Name="SyncSourceBox" SelectionChanged="OnSyncSourceSelectionChanged" />
+                        <TextBlock x:Name="SyncSourceStatusText" Classes="muted" />
+                      </StackPanel>
+                      <StackPanel Classes="field">
+                        <TextBlock Text="Tonstream" />
+                        <ComboBox x:Name="AudioStreamBox" SelectionChanged="OnAudioStreamSelectionChanged" />
+                      </StackPanel>
+                      <StackPanel Classes="field">
+                        <TextBlock Text="Zeit in der Quelldatei (Sekunden)" />
+                        <TextBox x:Name="SourceTimeBox" Watermark="z. B. 12,48" />
+                      </StackPanel>
+                      <WrapPanel x:Name="SourceNudgePanel" IsVisible="False">
+                        <Button Classes="ghost" Tag="-1" Content="−1 s" Click="OnSourceNudgeClick" />
+                        <Button Classes="ghost" Tag="-0.04" Content="−1 Bild" Click="OnSourceNudgeClick" />
+                        <Button Classes="ghost" Tag="0.04" Content="+1 Bild" Click="OnSourceNudgeClick" />
+                        <Button Classes="ghost" Tag="1" Content="+1 s" Click="OnSourceNudgeClick" />
+                      </WrapPanel>
+                      <Button x:Name="SetSyncPointBtn" ToolTip.Tip="Die Quellzeit gehört zur Projektzeit am Abspielkopf. Ein Punkt korrigiert den Versatz, zwei auch die Drift." HorizontalAlignment="Stretch" Content="Punkt am Abspielkopf" Click="OnSetSyncPointClick" />
+                      <Button x:Name="CompareSyncBtn" ToolTip.Tip="Links die Zeitbasis am Abspielkopf, rechts die Quelldatei an der eingegebenen Zeit" HorizontalAlignment="Stretch" Content="Im Monitor ausrichten" Click="OnCompareSyncClick" />
+                      <Button x:Name="ClearSyncPointsBtn" Classes="ghost" HorizontalAlignment="Stretch" Content="Punkte löschen" Click="OnClearSyncPointsClick" />
+                    </StackPanel>
+                  </Expander>
+                  <StackPanel Classes="field">
+                    <TextBlock Text="Tonlücken" />
+                    <StackPanel x:Name="GapPanel" Spacing="6" />
+                  </StackPanel>
+                </StackPanel>
+                <Button x:Name="AudioTracksBtn" ToolTip.Tip="Zusätzliche Tonspuren" IsEnabled="False" HorizontalAlignment="Stretch" Click="OnAudioTracksClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Music}" /><TextBlock Text="Musik und Kommentar …" /></StackPanel></Button>
+                <Border Classes="rule" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Helligkeit" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <Border Grid.Column="1" Classes="segmented">
+                    <StackPanel Orientation="Horizontal">
+                      <Button x:Name="BrightBeforeBtn" Content="Vorher" Click="OnBrightBeforeClick" />
+                      <Button x:Name="BrightAfterBtn" Classes="active-toggle" Content="Nachher" Click="OnBrightAfterClick" />
+                    </StackPanel>
+                  </Border>
+                </Grid>
+                <StackPanel x:Name="BrightnessPanel" Spacing="8" />
+                <Button x:Name="ResetAllBrightnessBtn" Classes="link" IsEnabled="False" HorizontalAlignment="Left" Content="Alle auf 0 % setzen" Click="OnResetAllBrightnessClick" />
+              </StackPanel>
+            </ScrollViewer>
+            </TabItem>
+          </TabControl>
         </Border>
       </Grid>
-    </Grid>
+
+      <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="{StaticResource Fvs.Line}" ToolTip.Tip="Ziehen: Platz zwischen Monitor und Zeitleiste verteilen" />
+
+      <!-- ===== Unten: Zeitleiste ===== -->
+      <Border Grid.Row="2" Background="{StaticResource Fvs.Surface}" Padding="16,10,16,8">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2" VerticalAlignment="Top">
+              <ToggleButton x:Name="FollowPlayheadCheck" Classes="ghost" IsChecked="True" IsCheckedChanged="OnFollowPlayheadChanged"
+                            ToolTip.Tip="Abspielkopf folgen"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Follow}" /></ToggleButton>
+              <Button x:Name="ZoomOutBtn" Classes="ghost" ToolTip.Tip="Herauszoomen (Strg + Mausrad)" Tag="0.5" Click="OnZoomStepClick"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Minus}" /></Button>
+              <Button x:Name="ZoomFitBtn" Classes="ghost" ToolTip.Tip="Alles zeigen" Content="Alles" Click="OnZoomFitClick" />
+              <Button x:Name="ZoomFramesBtn" Classes="ghost" ToolTip.Tip="Bis auf einzelne Bilder zoomen" Content="Bilder" Click="OnZoomFramesClick" />
+              <Button x:Name="ZoomInBtn" Classes="ghost" ToolTip.Tip="Hineinzoomen (Strg + Mausrad)" Tag="2" Click="OnZoomStepClick"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Plus}" /></Button>
+              <Border Classes="segmented" Margin="6,0,0,0">
+                <StackPanel Orientation="Horizontal">
+                  <Button x:Name="ModeCutBtn" Classes="active-toggle" Content="Nur der Film" Click="OnModeCutClick" />
+                  <Button x:Name="ModeUncutBtn" Content="Ganze Aufnahme" Click="OnModeUncutClick" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+            <WrapPanel>
+              <Border x:Name="CutLengthBadge" IsVisible="False" Margin="0,0,14,0" MinHeight="36">
+                <TextBlock x:Name="CutLengthText" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Fvs.Accent}" VerticalAlignment="Center" />
+              </Border>
+              <Button x:Name="SplitBtn" ToolTip.Tip="Am Abspielkopf teilen (C)" IsEnabled="False" Margin="0,0,6,0" Click="OnSplitAtPlayheadClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Split}" /><TextBlock Text="Teilen" /></StackPanel></Button>
+              <Button x:Name="SetInBtn" ToolTip.Tip="Auswahl beginnt am Abspielkopf (In)" IsEnabled="False" CornerRadius="7,0,0,7" Margin="0,0,1,0" Click="OnSetInClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.MarkIn}" /><TextBlock Text="Von hier" /></StackPanel></Button>
+              <Button x:Name="SetOutBtn" ToolTip.Tip="Auswahl endet am Abspielkopf (Out)" IsEnabled="False" CornerRadius="0,7,7,0" Click="OnSetOutClick"><StackPanel Classes="label"><TextBlock Text="Bis hier" /><Path Classes="icon" Data="{StaticResource Fvs.Icon.MarkOut}" /></StackPanel></Button>
+              <Border Classes="sep" />
+              <Button x:Name="TrimStartHereBtn" Classes="ghost" ToolTip.Tip="Der Film beginnt am Abspielkopf" IsEnabled="False" Click="OnTrimStartHereClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.FilmStart}" /><TextBlock Text="Anfang hier" /></StackPanel></Button>
+              <Button x:Name="TrimEndHereBtn" Classes="ghost" ToolTip.Tip="Der Film endet am Abspielkopf" IsEnabled="False" Click="OnTrimEndHereClick"><StackPanel Classes="label"><TextBlock Text="Ende hier" /><Path Classes="icon" Data="{StaticResource Fvs.Icon.FilmEnd}" /></StackPanel></Button>
+            </WrapPanel>
+          </DockPanel>
+
+          <!-- Erscheint nur mit einer Auswahl. ClearSelectionBtn wird in UpdateCutButtons() genau dann aktiv. -->
+          <Border DockPanel.Dock="Top" IsVisible="{Binding #ClearSelectionBtn.IsEnabled}" Background="{StaticResource Fvs.MarkDeep}" CornerRadius="8" Padding="14,6,8,6" Margin="0,0,0,10">
+            <DockPanel>
+              <Button x:Name="ClearSelectionBtn" Classes="ghost" ToolTip.Tip="Auswahl aufheben" IsEnabled="False" DockPanel.Dock="Right" Click="OnClearSelectionClick"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Close}" /></Button>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock x:Name="SelectionText" Foreground="{StaticResource Fvs.Mark}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <Button x:Name="CutSelectionBtn" Classes="mark" IsEnabled="False" Click="OnCutSelectionClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Trash}" /><TextBlock Text="Entfernen als" /></StackPanel></Button>
+                <ComboBox x:Name="CutKindBox" SelectedIndex="0" Width="116">
+                  <ComboBoxItem Content="Pause" Tag="break" />
+                  <ComboBoxItem Content="Ansage" Tag="announcement" />
+                  <ComboBoxItem Content="Applaus" Tag="applause" />
+                </ComboBox>
+                <Button x:Name="ProtectMusicBtn" IsEnabled="False" Click="OnProtectMusicClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Lock}" /><TextBlock Text="Als Musik schützen" /></StackPanel></Button>
+                <Button x:Name="InspectRangeBtn" ToolTip.Tip="Zeigt Gründe, fragt die KI und nimmt einzelne Clips auf" IsEnabled="False" Click="OnInspectRangeClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Eye}" /><TextBlock Text="Warum entfernt?" /></StackPanel></Button>
+                <Button x:Name="ZoomSelectionBtn" IsEnabled="False" Click="OnZoomSelectionClick"><StackPanel Classes="label"><Path Classes="icon" Data="{StaticResource Fvs.Icon.Zoom}" /><TextBlock Text="Heranzoomen" /></StackPanel></Button>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+
+          <WrapPanel x:Name="SectionLegendPanel" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0" />
+          <Border Background="{StaticResource Fvs.Bg}" BorderBrush="{StaticResource Fvs.Line}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+            <DockPanel>
+              <ScrollBar x:Name="TimelineHScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" Minimum="0" Maximum="0" AllowAutoHide="False" />
+              <ScrollViewer x:Name="TimelineScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <controls:TimelineControl x:Name="Timeline" />
+              </ScrollViewer>
+            </DockPanel>
+          </Border>
+        </DockPanel>
+      </Border>
     </Grid>
   </DockPanel>
 </Window>

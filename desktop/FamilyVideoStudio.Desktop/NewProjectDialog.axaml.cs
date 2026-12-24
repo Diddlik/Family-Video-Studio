@@ -69,7 +69,7 @@ public partial class NewProjectDialog : Window
                 {
                     Text = "Noch keine Quelldateien ausgewählt (unterstützt lokale Laufwerke & UNC-Netzwerkpfade).",
                     FontSize = 11.5,
-                    Foreground = new SolidColorBrush(Color.Parse("#7F8C9A")),
+                    Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                 });
             }
             else
@@ -83,7 +83,7 @@ public partial class NewProjectDialog : Window
                     {
                         Text = $"{f + 1}. {Path.GetFileName(path)}  ({Path.GetDirectoryName(path)})",
                         FontSize = 11.5,
-                        Foreground = new SolidColorBrush(Color.Parse("#C9D1D9")),
+                        Foreground = new SolidColorBrush(Color.Parse("#E8EBEA")),
                         TextTrimming = TextTrimming.CharacterEllipsis,
                         VerticalAlignment = VerticalAlignment.Center,
                     });
@@ -101,8 +101,8 @@ public partial class NewProjectDialog : Window
 
             RecordingsPanel.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#19202A")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#2B3543")),
+                Background = new SolidColorBrush(Color.Parse("#22262A")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#2A2F34")),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10),

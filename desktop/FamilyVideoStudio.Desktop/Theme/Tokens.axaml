@@ -1,0 +1,65 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Farben der App. Neue Farben zuerst hier anlegen, dann mit StaticResource verwenden. -->
+  <SolidColorBrush x:Key="Fvs.Bg" Color="#101214" /> <!-- Fenster -->
+  <SolidColorBrush x:Key="Fvs.Surface" Color="#181B1E" /> <!-- Leisten, Seitenbereich -->
+  <SolidColorBrush x:Key="Fvs.Raised" Color="#22262A" /> <!-- Felder, Menüs -->
+  <SolidColorBrush x:Key="Fvs.Control" Color="#262B30" /> <!-- Knopf -->
+  <SolidColorBrush x:Key="Fvs.ControlHover" Color="#323940" /> <!-- Knopf, Maus darüber -->
+  <SolidColorBrush x:Key="Fvs.Line" Color="#2A2F34" /> <!-- Trennlinie -->
+  <SolidColorBrush x:Key="Fvs.LineStrong" Color="#353B41" /> <!-- Feldrahmen -->
+  <SolidColorBrush x:Key="Fvs.Text" Color="#E8EBEA" /> <!-- Text -->
+  <SolidColorBrush x:Key="Fvs.TextMuted" Color="#98A1A3" /> <!-- Nebentext -->
+  <SolidColorBrush x:Key="Fvs.Accent" Color="#5FD6BC" /> <!-- Hauptaktion, aktiv -->
+  <SolidColorBrush x:Key="Fvs.AccentDeep" Color="#1F5A4E" /> <!-- KI-Aktion -->
+  <SolidColorBrush x:Key="Fvs.Mark" Color="#FFC266" /> <!-- Auswahl, Hinweis -->
+  <SolidColorBrush x:Key="Fvs.MarkDeep" Color="#33291A" /> <!-- Auswahlleiste -->
+  <SolidColorBrush x:Key="Fvs.Error" Color="#F28B82" /> <!-- Fehler -->
+  <SolidColorBrush x:Key="Fvs.Title" Color="#57457A" /> <!-- Titelspur -->
+  <SolidColorBrush x:Key="Fvs.Music" Color="#6B5424" /> <!-- Tonspur -->
+  <SolidColorBrush x:Key="Fvs.Wave" Color="#3F8D7E" /> <!-- Wellenform -->
+  <SolidColorBrush x:Key="Fvs.Cam1" Color="#6FB1D6" /> <!-- Kamera 1 -->
+  <SolidColorBrush x:Key="Fvs.Cam2" Color="#F0C46A" /> <!-- Kamera 2 -->
+  <SolidColorBrush x:Key="Fvs.Cam3" Color="#E58F6E" /> <!-- Kamera 3 -->
+  <SolidColorBrush x:Key="Fvs.SurfaceDeep" Color="#15181A" /> <!-- Titelleiste, Spurköpfe -->
+  <SolidColorBrush x:Key="Fvs.AccentHover" Color="#7BE2CB" /> <!-- Hauptaktion, Maus darüber -->
+  <SolidColorBrush x:Key="Fvs.AccentDeepHover" Color="#286F61" /> <!-- KI-Aktion, Maus darüber -->
+  <SolidColorBrush x:Key="Fvs.OnAccent" Color="#0B231E" /> <!-- Text auf Accent -->
+  <SolidColorBrush x:Key="Fvs.OnMark" Color="#2B1C02" /> <!-- Text auf Mark -->
+  <SolidColorBrush x:Key="Fvs.Selected" Color="#3A4146" /> <!-- aktive Hälfte im Umschalter -->
+
+  <!-- Überschreibt die Fluent-Vorgaben, damit Felder, Listen, Menüs und Regler ohne eigene Vorlagen passen. -->
+  <SolidColorBrush x:Key="TextControlBackground" Color="#22262A" />
+  <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#262B30" />
+  <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#22262A" />
+  <SolidColorBrush x:Key="TextControlBorderBrush" Color="#353B41" />
+  <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#4A5259" />
+  <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#5FD6BC" />
+  <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#98A1A3" />
+  <SolidColorBrush x:Key="ComboBoxBackground" Color="#22262A" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#262B30" />
+  <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#262B30" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#353B41" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#4A5259" />
+  <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#4A5259" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#22262A" />
+  <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#353B41" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBackground" Color="#22262A" />
+  <SolidColorBrush x:Key="MenuFlyoutPresenterBorderBrush" Color="#353B41" />
+  <SolidColorBrush x:Key="FlyoutPresenterBackground" Color="#22262A" />
+  <SolidColorBrush x:Key="FlyoutBorderThemeBrush" Color="#353B41" />
+  <SolidColorBrush x:Key="SliderTrackFill" Color="#3B4248" />
+  <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#4A5259" />
+  <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#4A5259" />
+  <SolidColorBrush x:Key="SliderTrackValueFill" Color="#5FD6BC" />
+  <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#5FD6BC" />
+  <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#5FD6BC" />
+  <SolidColorBrush x:Key="SliderThumbBackground" Color="#E8EBEA" />
+  <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="TabItemHeaderForegroundUnselected" Color="#98A1A3" />
+  <SolidColorBrush x:Key="TabItemHeaderForegroundUnselectedPointerOver" Color="#E8EBEA" />
+  <SolidColorBrush x:Key="TabItemHeaderForegroundSelected" Color="#E8EBEA" />
+  <SolidColorBrush x:Key="TabItemHeaderForegroundSelectedPointerOver" Color="#E8EBEA" />
+  <SolidColorBrush x:Key="TabItemHeaderSelectedPipeFill" Color="#5FD6BC" />
+</ResourceDictionary>

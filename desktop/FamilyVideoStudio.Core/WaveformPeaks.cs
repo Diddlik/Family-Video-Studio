@@ -265,7 +265,7 @@ public static class TimelineWaveform
             var c1 = Math.Min(columns.Length, (int)Math.Ceiling(viewport.FrameToX(segment.EndFrame) / columnWidthPx));
             for (var c = c0; c < c1; c++)
             {
-                var f0 = Math.Max(segment.StartFrame, viewport.OffsetFrame + c * framesPerColumn);
+                var f0 = Math.Max(segment.StartFrame, viewport.XToFrameExact(c * columnWidthPx));
                 var f1 = Math.Min(segment.EndFrame, f0 + framesPerColumn);
                 if (f1 <= f0) continue;
                 var s0 = (f0 / fps - source.OffsetSeconds) / rate;

@@ -107,7 +107,7 @@ public partial class MainWindow
         SectionLegendPanel.Children.Clear();
         SectionLegendPanel.Children.Add(new TextBlock
         {
-            Text = "Abschnitte:", FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#8B949E")),
+            Text = "Abschnitte:", FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0),
         });
         foreach (var (_, label, color) in TimelineControl.SectionLegend)
@@ -120,14 +120,14 @@ public partial class MainWindow
                 Children =
                 {
                     new Border { Width = 14, Height = 10, CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(color), VerticalAlignment = VerticalAlignment.Center },
-                    new TextBlock { Text = label, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#B8C4D0")), VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = label, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#E8EBEA")), VerticalAlignment = VerticalAlignment.Center },
                 },
             });
         }
         SectionLegendPanel.Children.Add(new TextBlock
         {
-            Text = "· Rot schraffiert: entfernt (Wiederherstellen per Schaltfläche beim Überfahren oder Rechtsklick)",
-            FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#8B949E")), VerticalAlignment = VerticalAlignment.Center,
+            Text = "· Dunkel: nicht im Film (Wiederherstellen per Schaltfläche beim Überfahren oder Rechtsklick)",
+            FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")), VerticalAlignment = VerticalAlignment.Center,
         });
     }
 

@@ -13,11 +13,11 @@
       <TextBlock Text="Neues Videoprojekt anlegen" FontSize="18" FontWeight="SemiBold" />
       <Grid ColumnDefinitions="*,14,200">
         <StackPanel Spacing="4">
-          <TextBlock Text="Projektname" FontSize="12" Foreground="#9AA6B2" />
+          <TextBlock Text="Projektname" FontSize="12" Foreground="#98A1A3" />
           <TextBox x:Name="ProjectNameBox" Watermark="z. B. Sommerurlaub 2026 oder Klavierkonzert" />
         </StackPanel>
         <StackPanel Grid.Column="2" Spacing="4">
-          <TextBlock Text="Profil" FontSize="12" Foreground="#9AA6B2" />
+          <TextBlock Text="Profil" FontSize="12" Foreground="#98A1A3" />
           <ComboBox x:Name="ProfileBox" HorizontalAlignment="Stretch" SelectedIndex="0">
             <ComboBoxItem Content="Konzert (Multicam)" Tag="konzert" />
             <ComboBoxItem Content="Urlaub / Highlights" Tag="urlaub" />
@@ -27,7 +27,7 @@
       </Grid>
 
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="AUFNAHMEN / KAMERAS (Originale werden ausschließlich gelesen)" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" VerticalAlignment="Center" />
+        <TextBlock Text="AUFNAHMEN / KAMERAS (Originale werden ausschließlich gelesen)" FontSize="11" FontWeight="Bold" Foreground="#98A1A3" VerticalAlignment="Center" />
         <Button x:Name="AddRecordingBtn" Grid.Column="1" Content="+ Aufnahme / Kamera hinzufügen" Click="OnAddRecordingClick" />
       </Grid>
     </StackPanel>
@@ -35,20 +35,20 @@
     <!-- Bottom Progress + Action Buttons -->
     <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
       <StackPanel x:Name="SyncProgressPanel" IsVisible="False" Spacing="4">
-        <TextBlock x:Name="SyncProgressText" FontSize="12" Foreground="#9EE0D2" />
-        <ProgressBar x:Name="SyncProgressBar" Minimum="0" Maximum="100" Height="6" Foreground="#2EA08A" />
+        <TextBlock x:Name="SyncProgressText" FontSize="12" Foreground="#5FD6BC" />
+        <ProgressBar x:Name="SyncProgressBar" Minimum="0" Maximum="100" Height="6" Foreground="#5FD6BC" />
       </StackPanel>
       <TextBlock x:Name="ErrorText" IsVisible="False" Foreground="#F28B82" FontSize="12" TextWrapping="Wrap" />
       <Grid ColumnDefinitions="*,Auto,Auto">
         <TextBlock Text="Tipp: Im Profil Urlaub alle Clips (auch von mehreren Handys) in eine Aufnahme legen – sie werden automatisch nach Aufnahmedatum sortiert. Bei mehreren Aufnahmen richtet Audio-Sync sie als Multicam aus."
-                   FontSize="11.5" Foreground="#7F8C9A" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+                   FontSize="11.5" Foreground="#98A1A3" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
         <Button x:Name="CancelBtn" Grid.Column="1" Content="Abbrechen" Margin="0,0,8,0" Click="OnCancelClick" />
         <Button x:Name="CreateBtn" Grid.Column="2" Content="Projekt anlegen &amp; synchronisieren" Classes="accent" Click="OnCreateClick" />
       </Grid>
     </StackPanel>
 
     <!-- Recordings List -->
-    <Border Background="#11161D" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="8" Padding="10">
+    <Border Background="#101214" BorderBrush="#2A2F34" BorderThickness="1" CornerRadius="8" Padding="10">
       <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel x:Name="RecordingsPanel" Spacing="10" />
       </ScrollViewer>

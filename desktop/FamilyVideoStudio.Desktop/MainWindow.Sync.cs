@@ -132,7 +132,7 @@ public partial class MainWindow
             return;
         if (sync.MasterAudio.Gaps.Count == 0)
         {
-            GapPanel.Children.Add(new TextBlock { Text = "Keine Lücken.", FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#7FB89F")) });
+            GapPanel.Children.Add(new TextBlock { Text = "Keine Lücken.", FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#5FD6BC")) });
             return;
         }
 
@@ -147,7 +147,7 @@ public partial class MainWindow
             {
                 Text = $"{range} · {state}",
                 FontSize = 11.5,
-                Foreground = new SolidColorBrush(Color.Parse(approved is not null ? "#7FB89F" : "#E0A030")),
+                Foreground = new SolidColorBrush(Color.Parse(approved is not null ? "#5FD6BC" : "#FFC266")),
             });
             if (gap.Candidates.Count > 0)
             {
@@ -174,7 +174,7 @@ public partial class MainWindow
             }
             GapPanel.Children.Add(new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#141A22")),
+                Background = new SolidColorBrush(Color.Parse("#15181A")),
                 CornerRadius = new Avalonia.CornerRadius(4),
                 Padding = new Avalonia.Thickness(6),
                 Child = panel,

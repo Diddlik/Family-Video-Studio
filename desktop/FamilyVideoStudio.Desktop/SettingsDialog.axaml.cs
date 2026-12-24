@@ -92,7 +92,7 @@ public partial class SettingsDialog : Window
 
         TestConnectionBtn.IsEnabled = false;
         TestStatusText.Text = "Prüfe Verbindung …";
-        TestStatusText.Foreground = new SolidColorBrush(Color.Parse("#9AA6B2"));
+        TestStatusText.Foreground = new SolidColorBrush(Color.Parse("#98A1A3"));
 
         var previousSelection = ModelBox.SelectedItem as string ?? _working.SelectedModel;
         try
@@ -123,20 +123,20 @@ public partial class SettingsDialog : Window
                 _working.SelectedModel = ModelBox.SelectedItem as string;
 
                 var visionHint = visionCount > 0 ? $" · {visionCount} Vision" : "";
-                TestStatusText.Text = $"✓ Verbunden · {models.Count} Modell(e) verfügbar{visionHint}";
-                TestStatusText.Foreground = new SolidColorBrush(Color.Parse("#6EE7B7"));
+                TestStatusText.Text = $"Verbunden · {models.Count} {(models.Count == 1 ? "Modell" : "Modelle")} verfügbar{visionHint}";
+                TestStatusText.Foreground = new SolidColorBrush(Color.Parse("#5FD6BC"));
             }
             else
             {
-                TestStatusText.Text = "● Server erreichbar, aber kein Modell geladen.";
-                TestStatusText.Foreground = new SolidColorBrush(Color.Parse("#F2B84B"));
+                TestStatusText.Text = "Server erreichbar, aber kein Modell geladen.";
+                TestStatusText.Foreground = new SolidColorBrush(Color.Parse("#FFC266"));
             }
         }
         catch (Exception ex)
         {
             if (_closed) return;
             ModelBox.Items.Clear();
-            TestStatusText.Text = $"✗ Nicht erreichbar: {ex.Message}";
+            TestStatusText.Text = $"Nicht erreichbar: {ex.Message}";
             TestStatusText.Foreground = new SolidColorBrush(Color.Parse("#F28B82"));
         }
         finally

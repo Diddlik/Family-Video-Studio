@@ -1,82 +1,82 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="FamilyVideoStudio.Desktop.SettingsDialog"
-        Title="Einstellungen · Lokale KI &amp; Projektordner"
+        Title="Einstellungen"
         Icon="avares://FamilyVideoStudio.Desktop/Assets/app.ico"
         Width="640"
         MinWidth="540"
         SizeToContent="Height"
+        Background="{StaticResource Fvs.Surface}"
         WindowStartupLocation="CenterOwner"
         CanResize="False">
-  <StackPanel Margin="20" Spacing="16">
-    <TextBlock Text="Einstellungen" FontSize="19" FontWeight="SemiBold" />
-
-    <!-- Section 1: Local AI Server & Model -->
-    <Border Background="#19202A" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="8" Padding="14">
-      <StackPanel Spacing="10">
-        <TextBlock Text="LOKALE KI (SERVER &amp; MODELL)" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" />
-
-        <StackPanel Spacing="4">
-          <TextBlock Text="Anbieter / API:" FontSize="12" Foreground="#B8C4D0" />
-          <ComboBox x:Name="ProviderBox" HorizontalAlignment="Stretch" SelectionChanged="OnProviderSelectionChanged">
-            <ComboBoxItem Content="Ollama (lokal · 127.0.0.1:11434)" Tag="Ollama" />
-            <ComboBoxItem Content="OpenAI-kompatibel (Strata, LM Studio, llama-server)" Tag="OpenAiCompatible" />
-          </ComboBox>
-        </StackPanel>
-
-        <StackPanel Spacing="4">
-          <TextBlock Text="Server-Adresse:" FontSize="12" Foreground="#B8C4D0" />
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBox x:Name="ServerUrlBox" Watermark="z. B. http://127.0.0.1:47831" />
-            <StackPanel x:Name="OpenAiPresetsPanel" Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="8,0,0,0" IsVisible="False">
-              <Button x:Name="PresetStrataBtn" Content="Strata (47831)" Padding="8,5" FontSize="11.5" Click="OnPresetStrataClick" />
-              <Button x:Name="PresetLmStudioBtn" Content="LM Studio (1234)" Padding="8,5" FontSize="11.5" Click="OnPresetLmStudioClick" />
-            </StackPanel>
-          </Grid>
-        </StackPanel>
-
-        <StackPanel x:Name="ApiKeyRow" Spacing="4" IsVisible="False">
-          <TextBlock Text="API-Key (optional):" FontSize="12" Foreground="#B8C4D0" />
-          <TextBox x:Name="ApiKeyBox" PasswordChar="•" Watermark="Optional (für lokale Server wie Strata leer lassen)" />
-        </StackPanel>
-
-        <Border Background="#11161D" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="6" Padding="10,8">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock x:Name="TestStatusText" Text="Prüfe Verbindung …" FontSize="12" Foreground="#9AA6B2" VerticalAlignment="Center" TextWrapping="Wrap" />
-            <Button x:Name="TestConnectionBtn" Grid.Column="1" Content="↻ Prüfen &amp; Modelle laden" Padding="10,5" Margin="10,0,0,0" Click="OnTestConnectionClick" />
-          </Grid>
-        </Border>
-
-        <StackPanel Spacing="4">
-          <TextBlock Text="Modell:" FontSize="12" Foreground="#B8C4D0" />
-          <ComboBox x:Name="ModelBox" HorizontalAlignment="Stretch" PlaceholderText="Kein Modell gefunden …" />
-        </StackPanel>
-
-        <Button x:Name="OpenOllamaSetupBtn" Content="Ollama installieren / Modelle laden …" HorizontalAlignment="Left"
-                Padding="10,5" Click="OnOpenOllamaSetupClick" />
+  <DockPanel>
+    <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Fvs.Line}" BorderThickness="0,1,0,0" Padding="24,14">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Classes="ghost" Content="Abbrechen" IsCancel="True" Click="OnCancelClick" />
+        <Button Classes="primary" Content="Speichern" Click="OnSaveClick" />
       </StackPanel>
     </Border>
 
-    <!-- Section 2: Projects Folder -->
-    <Border Background="#19202A" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="8" Padding="14">
-      <StackPanel Spacing="8">
-        <TextBlock Text="PROJEKTORDNER" FontSize="11" FontWeight="Bold" Foreground="#7F8C9A" LetterSpacing="1" />
-        <Grid ColumnDefinitions="*,Auto,Auto">
-          <TextBox x:Name="ProjectsDirBox" IsReadOnly="True" />
-          <Button x:Name="PickProjectsDirBtn" Grid.Column="1" Content="Ordner wählen …" Margin="8,0,0,0" Click="OnPickProjectsDirClick" />
-          <Button x:Name="ResetProjectsDirBtn" Grid.Column="2" Content="Standard" Margin="6,0,0,0" Click="OnResetProjectsDirClick" />
+    <StackPanel Margin="24" Spacing="16">
+      <StackPanel Spacing="3">
+        <TextBlock Classes="h1" Text="Lokale KI" />
+        <TextBlock Classes="muted" Text="Alle Anfragen bleiben auf dem Server, den du hier einträgst." />
+      </StackPanel>
+
+      <!-- ListBox statt ComboBox: der Code nutzt nur SelectedIndex, beide Möglichkeiten sind sofort sichtbar. -->
+      <StackPanel Classes="field">
+        <TextBlock Text="Schnittstelle" />
+        <ListBox x:Name="ProviderBox" Classes="segmented" SelectionChanged="OnProviderSelectionChanged">
+          <ListBoxItem Content="Ollama" Tag="Ollama" />
+          <ListBoxItem Content="OpenAI-kompatibel" Tag="OpenAiCompatible" />
+        </ListBox>
+      </StackPanel>
+
+      <StackPanel Classes="field">
+        <TextBlock Text="Server-Adresse" />
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBox x:Name="ServerUrlBox" Watermark="z. B. http://127.0.0.1:47831" />
+          <Button x:Name="TestConnectionBtn" Grid.Column="1" Margin="8,0,0,0" ToolTip.Tip="Verbindung prüfen und Modelle laden" Click="OnTestConnectionClick">
+            <StackPanel Classes="label">
+              <Path Classes="icon" Data="{StaticResource Fvs.Icon.Refresh}" />
+              <TextBlock Text="Verbindung prüfen" />
+            </StackPanel>
+          </Button>
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="TestStatusText" Text="Prüfe Verbindung …" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <StackPanel x:Name="OpenAiPresetsPanel" Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="12,0,0,0" IsVisible="False">
+            <Button x:Name="PresetStrataBtn" Classes="link" Content="Strata" ToolTip.Tip="Port 47831 eintragen" Click="OnPresetStrataClick" />
+            <Button x:Name="PresetLmStudioBtn" Classes="link" Content="LM Studio" ToolTip.Tip="Port 1234 eintragen" Click="OnPresetLmStudioClick" />
+          </StackPanel>
         </Grid>
       </StackPanel>
-    </Border>
 
-    <!-- Footer -->
-    <Grid ColumnDefinitions="*,Auto">
-      <TextBlock Text="Alle KI-Anfragen bleiben auf deinem gewählten lokalen Server."
-                 FontSize="11.5" Foreground="#7F8C9A" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0" />
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-        <Button Content="Abbrechen" Padding="14,6" Click="OnCancelClick" />
-        <Button Content="Speichern" Classes="accent" Padding="16,6" Click="OnSaveClick" />
+      <StackPanel Classes="field">
+        <TextBlock Text="Modell" />
+        <ComboBox x:Name="ModelBox" PlaceholderText="Kein Modell gefunden" />
+        <TextBlock Classes="muted" Text="Für die Szenenanalyse muss das Modell Bilder erkennen (Vision)." />
       </StackPanel>
-    </Grid>
-  </StackPanel>
+
+      <StackPanel x:Name="ApiKeyRow" IsVisible="False">
+        <Expander Header="API-Key" HorizontalAlignment="Stretch">
+          <TextBox x:Name="ApiKeyBox" PasswordChar="•" Watermark="Für lokale Server leer lassen" />
+        </Expander>
+      </StackPanel>
+
+      <Button x:Name="OpenOllamaSetupBtn" Content="Ollama installieren oder Modelle laden …" HorizontalAlignment="Left" Click="OnOpenOllamaSetupClick" />
+
+      <Border Classes="rule" Margin="0,8" />
+
+      <StackPanel Classes="field">
+        <TextBlock Classes="h1" Text="Projektordner" />
+        <!-- Umbruch statt Abschneiden: der letzte Ordner ist der wichtige Teil -->
+        <TextBox x:Name="ProjectsDirBox" IsReadOnly="True" TextWrapping="Wrap" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button x:Name="PickProjectsDirBtn" Content="Anderen Ordner wählen …" Click="OnPickProjectsDirClick" />
+        <Button x:Name="ResetProjectsDirBtn" Classes="ghost" Content="Standardordner" Click="OnResetProjectsDirClick" />
+      </StackPanel>
+    </StackPanel>
+  </DockPanel>
 </Window>

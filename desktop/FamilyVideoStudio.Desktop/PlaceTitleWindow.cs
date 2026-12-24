@@ -25,13 +25,13 @@ public sealed class PlaceTitleWindow : Window
     private readonly TextBlock _text = new();
     private readonly Border _handle = new()
     {
-        Width = 14, Height = 14, Background = new SolidColorBrush(Color.Parse("#C084FC")), BorderBrush = Brushes.White,
+        Width = 14, Height = 14, Background = new SolidColorBrush(Color.Parse("#B9A4E0")), BorderBrush = Brushes.White,
         BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(3), Cursor = new Cursor(StandardCursorType.BottomRightCorner),
     };
     private readonly Slider _scale = new() { Minimum = 5, Maximum = 400, Width = 160 };
     private readonly Slider _opacity = new() { Minimum = 0, Maximum = 100, Width = 120 };
     private readonly Slider _rotation = new() { Minimum = -180, Maximum = 180, Width = 160 };
-    private readonly TextBlock _readout = new() { Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")), VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _readout = new() { Foreground = new SolidColorBrush(Color.Parse("#98A1A3")), VerticalAlignment = VerticalAlignment.Center };
     private TitleState _state;
     private bool _syncing;
 
@@ -124,9 +124,9 @@ public sealed class PlaceTitleWindow : Window
                     Text = playheadInside
                         ? "Text ziehen: verschieben · Ecke ziehen: Größe · Mausrad: drehen (Umschalt: fein). Der Rahmen zeigt den sicheren Bildbereich."
                         : "Der Abspielkopf steht außerhalb des Titels; gezeigt wird der Titelanfang.",
-                    TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")),
+                    TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                 },
-                new Border { BorderBrush = new SolidColorBrush(Color.Parse("#2B3543")), BorderThickness = new Thickness(1), Child = _canvas, HorizontalAlignment = HorizontalAlignment.Left },
+                new Border { BorderBrush = new SolidColorBrush(Color.Parse("#2A2F34")), BorderThickness = new Thickness(1), Child = _canvas, HorizontalAlignment = HorizontalAlignment.Left },
                 new StackPanel
                 {
                     Orientation = Orientation.Horizontal, Spacing = 10,

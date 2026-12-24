@@ -37,7 +37,7 @@ public sealed class TitleCardWindow : Window
     private readonly TextBox _color1 = new() { Width = 90 };
     private readonly TextBox _color2 = new() { Width = 90 };
     private readonly TextBox _image = new() { IsReadOnly = true, Width = 300 };
-    private readonly TextBlock _stillText = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")) };
+    private readonly TextBlock _stillText = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")) };
     private readonly CheckBox _kenBurns = new() { Content = "Langsame Bewegung über das Bild (Ken Burns)" };
     private readonly Slider _zoomFrom = new() { Minimum = 100, Maximum = 300, Width = 110 };
     private readonly Slider _zoomTo = new() { Minimum = 100, Maximum = 300, Width = 110 };
@@ -52,8 +52,8 @@ public sealed class TitleCardWindow : Window
     private readonly ComboBox _audio = new() { MinWidth = 320 };
 
     private readonly Image _picture = new() { Width = 480, Height = 270, Stretch = Stretch.Uniform };
-    private readonly TextBlock _pictureState = new() { Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")), FontSize = 11 };
-    private readonly TextBlock _error = new() { Foreground = new SolidColorBrush(Color.Parse("#F87171")), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _pictureState = new() { Foreground = new SolidColorBrush(Color.Parse("#98A1A3")), FontSize = 11 };
+    private readonly TextBlock _error = new() { Foreground = new SolidColorBrush(Color.Parse("#F28B82")), TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _colorRow, _color2Part, _imageRow, _stillRow, _kenBurnsPanel;
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private CancellationTokenSource? _render;
@@ -154,13 +154,13 @@ public sealed class TitleCardWindow : Window
                             Children =
                             {
                                 Heading("VORSCHAU"),
-                                new Border { Background = Brushes.Black, Child = _picture, BorderBrush = new SolidColorBrush(Color.Parse("#2B3543")), BorderThickness = new Thickness(1) },
+                                new Border { Background = Brushes.Black, Child = _picture, BorderBrush = new SolidColorBrush(Color.Parse("#2A2F34")), BorderThickness = new Thickness(1) },
                                 _pictureState,
                                 new TextBlock
                                 {
                                     Text = "Die Karte erscheint auch im Live-Monitor und wird als Vorschaubild in die MP4 eingebettet. " +
                                            "Ein Ausschnitt des Bildes mit Bewegung und Blenden zeigt der Live-Monitor nach „Übernehmen“.",
-                                    TextWrapping = TextWrapping.Wrap, Width = 480, FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#9AA6B2")),
+                                    TextWrapping = TextWrapping.Wrap, Width = 480, FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#98A1A3")),
                                 },
                             },
                         },
@@ -192,7 +192,7 @@ public sealed class TitleCardWindow : Window
 
     private static TextBlock Heading(string text) => new()
     {
-        Text = text, FontSize = 10.5, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#C084FC")), Margin = new Thickness(0, 6, 0, 0),
+        Text = text, FontSize = 10.5, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#B9A4E0")), Margin = new Thickness(0, 6, 0, 0),
     };
 
     private static TextBlock Label(string text, double width = double.NaN) => new() { Text = text, VerticalAlignment = VerticalAlignment.Center, Width = width };
