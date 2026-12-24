@@ -16,6 +16,7 @@ public partial class AiSetupDialog : Window
     private HashSet<string> _installedModels = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _cts;
     private bool _busy;
+    private bool _closed;
 
     public string? SelectedModel { get; private set; }
 
@@ -26,25 +27,33 @@ public partial class AiSetupDialog : Window
         InitializeComponent();
         _ollama = ollama;
         Opened += async (_, _) => await RefreshStateAsync();
-        Closed += (_, _) => _cts?.Cancel();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _cts?.Cancel();
+        };
     }
 
     private async Task RefreshStateAsync()
     {
+        if (_closed) return;
         ErrorText.IsVisible = false;
-        _ollamaExe = OllamaSetupService.FindOllamaExecutable();
+        _ollamaExe = await Task.Run(OllamaSetupService.FindOllamaExecutable);
+        if (_closed) return;
         _installedModels.Clear();
         _serverRunning = false;
 
         try
         {
             var models = await _ollama.ListModelsAsync();
+            if (_closed) return;
             _serverRunning = true;
             foreach (var m in models)
                 _installedModels.Add(m);
         }
         catch
         {
+            if (_closed) return;
             _serverRunning = false;
         }
 
@@ -69,7 +78,11 @@ public partial class AiSetupDialog : Window
             OllamaStatusDetail.Text = "Installiere Ollama direkt per winget oder lade den Windows-Installer von ollama.com.";
         }
 
-        InstallWingetBtn.IsVisible = !_serverRunning && _ollamaExe is null && OllamaSetupService.IsWingetAvailable();
+        var wingetAvailable = !_serverRunning && _ollamaExe is null
+            && await Task.Run(OllamaSetupService.IsWingetAvailable);
+        if (_closed) return;
+
+        InstallWingetBtn.IsVisible = wingetAvailable;
         OpenWebsiteBtn.IsVisible = !_serverRunning && _ollamaExe is null;
         StartOllamaBtn.IsVisible = !_serverRunning && _ollamaExe is not null;
         PullCustomBtn.IsEnabled = !_busy && (_serverRunning || _ollamaExe is not null);
@@ -184,7 +197,11 @@ public partial class AiSetupDialog : Window
         await RunBusyAsync("Installiere Ollama über winget …", async ct =>
         {
             WorkProgressBar.IsIndeterminate = true;
-            var log = new Progress<string>(line => WorkProgressText.Text = line);
+            var log = new Progress<string>(line =>
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_closed) WorkProgressText.Text = line;
+                }));
             await OllamaSetupService.InstallViaWingetAsync(log, ct);
             _ollamaExe = OllamaSetupService.FindOllamaExecutable();
             if (_ollamaExe is not null)
@@ -253,6 +270,7 @@ public partial class AiSetupDialog : Window
             {
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
+                    if (_closed) return;
                     var hasBytes = p.TotalBytes > 0;
                     WorkProgressBar.IsIndeterminate = !hasBytes && p.Percent <= 0;
                     WorkProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
@@ -299,7 +317,8 @@ public partial class AiSetupDialog : Window
             StartOllamaBtn.IsEnabled = true;
             _cts?.Dispose();
             _cts = null;
-            await RefreshStateAsync();
+            if (!_closed)
+                await RefreshStateAsync();
         }
     }
 

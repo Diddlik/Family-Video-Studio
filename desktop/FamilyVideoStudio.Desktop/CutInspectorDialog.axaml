@@ -1,0 +1,56 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FamilyVideoStudio.Desktop.CutInspectorDialog"
+        Title="Warum entfernt? · Bereich prüfen &amp; Clips übernehmen"
+        Icon="avares://FamilyVideoStudio.Desktop/Assets/app.ico"
+        Width="900" Height="680"
+        MinWidth="700" MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        CanResize="True">
+  <DockPanel Margin="18" LastChildFill="True">
+    <!-- Top Header + AI Question Box -->
+    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="2">
+          <TextBlock x:Name="RangeTitleText" Text="Bereich" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock x:Name="RangeSummaryText" Text="" FontSize="12" Foreground="#9AA6B2" />
+        </StackPanel>
+        <TextBlock x:Name="AiModelBadgeText" Grid.Column="1" FontSize="11.5" Foreground="#8B949E" VerticalAlignment="Center" />
+      </Grid>
+
+      <Border Background="#19202A" BorderBrush="#2B3543" BorderThickness="1" CornerRadius="8" Padding="12">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox x:Name="QuestionBox"
+                     Watermark="Frage oder Wunsch für diesen Bereich (z. B. Warum wurde das entfernt? Welche Clips zeigen uns am besten?)" />
+            <Button x:Name="AskAiBtn" Grid.Column="1" Content="🤖 KI fragen" Classes="accent" Margin="8,0,0,0" Click="OnAskAiClick" />
+          </Grid>
+          <Border x:Name="AiAnswerBorder" IsVisible="False" Background="#132226" BorderBrush="#2EA08A" BorderThickness="1" CornerRadius="6" Padding="10,8">
+            <TextBlock x:Name="AiAnswerText" FontSize="12.5" Foreground="#D4F4EE" TextWrapping="Wrap" />
+          </Border>
+          <TextBlock x:Name="ErrorText" IsVisible="False" FontSize="12" Foreground="#F28B82" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <!-- Bottom Footer Actions -->
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button x:Name="SelectAllRemovedBtn" Content="Alle entfernten wählen" Padding="10,6" Click="OnSelectAllRemovedClick" />
+        <Button x:Name="ClearSelectionBtn" Content="Auswahl aufheben" Padding="10,6" Click="OnClearSelectionClick" />
+        <Button x:Name="RestoreWholeRangeBtn" Content="Ganzen Bereich wiederherstellen" Padding="10,6" Click="OnRestoreWholeRangeClick" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button x:Name="RestoreSelectedBtn" Content="Ausgewählte in Timeline übernehmen (0)" Classes="accent" Padding="14,6" IsEnabled="False" Click="OnRestoreSelectedClick" />
+        <Button Content="Schließen" Padding="14,6" Click="OnCloseClick" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Center Scrollable Clips List -->
+    <Border Background="#11161D" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="8" Padding="10">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="ClipsListPanel" Spacing="8" />
+      </ScrollViewer>
+    </Border>
+  </DockPanel>
+</Window>

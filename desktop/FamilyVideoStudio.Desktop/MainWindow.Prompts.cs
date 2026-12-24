@@ -54,7 +54,11 @@ public partial class MainWindow
         DirectorPromptBox.Text = prompt;
         if (presetId is not null
             && PresetBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag as string == presetId) is { } presetItem)
-            PresetBox.SelectedItem = presetItem;
+        {
+            _applyingPromptTemplate = true;
+            try { PresetBox.SelectedItem = presetItem; }
+            finally { _applyingPromptTemplate = false; }
+        }
         if (targetMinutes is { } minutes)
             TargetMinutesBox.Text = minutes.ToString("0.##", CultureInfo.CurrentCulture);
         else if (presetId is not null)
@@ -150,6 +154,18 @@ public partial class MainWindow
             };
             items.Add(delete);
         }
+
+        var resetToPreset = new MenuItem { Header = "Preset-Standardprompt wiederherstellen" };
+        resetToPreset.Click += (_, _) =>
+        {
+            DirectorPromptBox.Text = SelectedPreset.DefaultPrompt;
+            Announce($"Standardprompt für „{SelectedPreset.Name}“ geladen.");
+        };
+        items.Add(resetToPreset);
+
+        var clearPrompt = new MenuItem { Header = "Prompt-Feld leeren", IsEnabled = prompt.Length > 0 };
+        clearPrompt.Click += (_, _) => DirectorPromptBox.Text = "";
+        items.Add(clearPrompt);
 
         var menu = new ContextMenu { ItemsSource = items };
         PromptTemplateMenuBtn.ContextMenu = menu;

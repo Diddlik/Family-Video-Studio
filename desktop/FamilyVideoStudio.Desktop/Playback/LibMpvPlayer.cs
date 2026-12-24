@@ -145,9 +145,10 @@ public sealed class LibMpvPlayer : IDisposable
                 SetPropertyString("audio-files", audioEdlPath ?? "");
                 SetPropertyString("aid", string.IsNullOrEmpty(audioEdlPath) ? "no" : "auto");
             }
-            Command("loadfile", videoEdlPath, "replace");
             _pendingSeek = seekSeconds.HasValue && seekSeconds.Value > 0 ? seekSeconds.Value : null;
             _pendingAutoPlay = autoPlay;
+            _awaitingFileLoaded = true;
+            Command("loadfile", videoEdlPath, "replace");
         }
     }
 
@@ -176,6 +177,7 @@ public sealed class LibMpvPlayer : IDisposable
                 SetPropertyString("sid", "no");
                 _pendingSeek = clamped;
                 _pendingAutoPlay = false;
+                _awaitingFileLoaded = true;
                 Command("loadfile", filePath, "replace");
             }
             return;
@@ -214,6 +216,7 @@ public sealed class LibMpvPlayer : IDisposable
 
     private double? _pendingSeek;
     private bool _pendingAutoPlay;
+    private volatile bool _awaitingFileLoaded;
 
     public void Play() => SetPropertyFlag("pause", false);
     public void Pause() => SetPropertyFlag("pause", true);
@@ -315,23 +318,30 @@ public sealed class LibMpvPlayer : IDisposable
             }
             else if (ev.EventId == MpvEventFileLoaded)
             {
-                if (_pendingSeek.HasValue)
+                double? seekTo;
+                bool autoPlay;
+                lock (_sync)
                 {
-                    var s = _pendingSeek.Value;
+                    seekTo = _pendingSeek;
+                    autoPlay = _pendingAutoPlay;
                     _pendingSeek = null;
-                    SeekAbsolute(s);
-                }
-                if (_pendingAutoPlay)
-                {
                     _pendingAutoPlay = false;
-                    Play();
                 }
+                if (seekTo.HasValue)
+                    SeekAbsolute(seekTo.Value);
+                _awaitingFileLoaded = false;
+                if (autoPlay)
+                    Play();
                 FileLoaded?.Invoke();
             }
             else if (ev.EventId == MpvEventEndFile)
             {
-                IsPaused = true;
-                PauseChanged?.Invoke(true);
+                if (!_awaitingFileLoaded || ev.Error < 0)
+                {
+                    _awaitingFileLoaded = false;
+                    IsPaused = true;
+                    PauseChanged?.Invoke(true);
+                }
             }
             else if (ev.EventId == MpvEventPropertyChange && ev.Data != 0)
             {
@@ -339,6 +349,7 @@ public sealed class LibMpvPlayer : IDisposable
                 if (prop.Data == 0) continue;
                 if (ev.ReplyUserData == 1 && prop.Format == MpvFormatDouble)
                 {
+                    if (_awaitingFileLoaded) continue;
                     var val = Marshal.PtrToStructure<double>(prop.Data);
                     if (double.IsFinite(val))
                     {

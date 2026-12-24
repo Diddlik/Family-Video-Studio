@@ -64,13 +64,99 @@ public sealed class ProjectDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<DirectorRun>? DirectorHistory { get; set; }
 
+    /// <summary>Per-segment evaluations from the latest AI direction run (kept and removed segments).</summary>
+    [JsonPropertyName("director_evaluations")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DirectorSegmentEvaluation>? DirectorEvaluations { get; set; }
+
     /// <summary>The last export settings chosen in the export dialog.</summary>
     [JsonPropertyName("export_settings")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ExportSettings? ExportSettings { get; set; }
 
+    /// <summary>Per-project editor UI settings (selected preset, target duration, prompt, cut kind, view mode).</summary>
+    [JsonPropertyName("edit_settings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProjectEditSettings? EditSettings { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
+}
+
+public sealed class ProjectEditSettings
+{
+    [JsonPropertyName("preset_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PresetId { get; set; }
+
+    [JsonPropertyName("target_minutes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetMinutes { get; set; }
+
+    [JsonPropertyName("prompt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Prompt { get; set; }
+
+    [JsonPropertyName("cut_kind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CutKind { get; set; }
+
+    [JsonPropertyName("skip_cuts")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SkipCuts { get; set; }
+
+    [JsonPropertyName("follow_playhead")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? FollowPlayhead { get; set; }
+}
+
+public sealed class DirectorSegmentEvaluation
+{
+    [JsonPropertyName("start_frame")]
+    public int StartFrame { get; set; }
+
+    [JsonPropertyName("end_frame")]
+    public int EndFrame { get; set; }
+
+    [JsonPropertyName("kept")]
+    public bool Kept { get; set; }
+
+    /// <summary>One of: kept, ai_rejected, budget_cut, fallback.</summary>
+    [JsonPropertyName("outcome")]
+    public string Outcome { get; set; } = "kept";
+
+    [JsonPropertyName("ai_keep")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? AiKeep { get; set; }
+
+    [JsonPropertyName("ai_score")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AiScore { get; set; }
+
+    [JsonPropertyName("combined_score")]
+    public double CombinedScore { get; set; }
+
+    [JsonPropertyName("highlight")]
+    public double Highlight { get; set; }
+
+    [JsonPropertyName("visual_score")]
+    public double VisualScore { get; set; }
+
+    [JsonPropertyName("face_score")]
+    public double FaceScore { get; set; }
+
+    [JsonPropertyName("audio_type")]
+    public string AudioType { get; set; } = "";
+
+    [JsonPropertyName("activity")]
+    public string Activity { get; set; } = "";
+
+    [JsonPropertyName("reason")]
+    public string Reason { get; set; } = "";
+
+    [JsonPropertyName("camera_name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CameraName { get; set; }
 }
 
 public sealed class RecordingEntry

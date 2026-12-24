@@ -6,8 +6,8 @@ namespace FamilyVideoStudio.Core;
 
 public sealed class AiSceneCatalog
 {
-    /// <summary>2: scenes carry speech detected from syllable rhythm and pauses; older catalogs miss poems.</summary>
-    public const int CurrentFormatVersion = 4;
+    /// <summary>5: multi-frame 512px vision keyframes, structured motif fields, and profile-aware ambient audio.</summary>
+    public const int CurrentFormatVersion = 5;
 
     [JsonPropertyName("format_version")]
     public int FormatVersion { get; set; }
@@ -74,11 +74,23 @@ public sealed class AiSceneEntry
 
     [JsonPropertyName("notes")]
     public string Notes { get; set; } = "";
+
+    [JsonPropertyName("category")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string Category { get; set; } = "";
+
+    [JsonPropertyName("has_people")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HasPeople { get; set; }
+
+    [JsonPropertyName("quality_note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public string QualityNote { get; set; } = "";
 }
 
 public static class AiSceneCatalogBuilder
 {
-    public const int MaxVisionScenes = 160;
+    public const int MaxVisionScenes = 320;
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     public static string CatalogPath(string projectsDirectory, string projectId) =>
@@ -92,7 +104,8 @@ public static class AiSceneCatalogBuilder
         try
         {
             var loaded = JsonSerializer.Deserialize<AiSceneCatalog>(File.ReadAllText(path));
-            return loaded is { FormatVersion: AiSceneCatalog.CurrentFormatVersion } && loaded.SyncDigest == project.Draft.SyncDigest
+            return loaded is { FormatVersion: >= 4 and <= AiSceneCatalog.CurrentFormatVersion }
+                && loaded.SyncDigest == project.Draft.SyncDigest
                 ? loaded
                 : null;
         }
@@ -118,7 +131,7 @@ public static class AiSceneCatalogBuilder
         }
     }
 
-    public static string ClassifyAudioType(MediaSignalAnalysis analysis, int startFrame, int endFrame)
+    public static string ClassifyAudioType(MediaSignalAnalysis analysis, int startFrame, int endFrame, bool isConcert = true)
     {
         double sumE = 0, sumS = 0, sumO = 0;
         var count = 0;
@@ -138,6 +151,7 @@ public static class AiSceneCatalogBuilder
         // Speech first: a poem read without a microphone is far quieter than the songs.
         if (avgS >= 0.35 && avgE >= 0.01) return "speech";
         if (avgE < 0.08) return "quiet";
+        if (!isConcert) return "ambient";
         if (avgE >= 0.72 && avgO < 0.14) return "applause";
         return "music";
     }
@@ -223,22 +237,54 @@ public static class AiSceneCatalogBuilder
             progress?.Report(new AnalysisProgress(2, 2, $"KI-Szene {sIdx + 1}/{detectedScenes.Count} ({detected.BoundaryReason})",
                 sIdx / (double)Math.Max(1, detectedScenes.Count) * 100.0, processedSec, totalSeconds));
 
-            // Pick the sharpest/most stable frame per covering camera inside this detected scene!
+            // Grab 3 keyframes (Anfang/Mitte/Ende) at 512px for longer single-camera scenes; 1 sharpest 512px frame per camera otherwise.
             var covering = FindCoveringSourcesForScene(report, analysis, project.Recordings, f0, f1);
-            var grabTasks = covering.Select(item =>
-                FrameGrabber.GrabRecordingFrameJpegAsync(
-                    project, item.RecordingId, item.Source.SourceIndex, item.Source.Video!.StreamIndex,
-                    item.BestFrame, 0, 384, ct)).ToArray();
-            var grabbed = await Task.WhenAll(grabTasks);
-
             var images = new List<byte[]>();
             var labels = new List<string>();
-            for (var k = 0; k < covering.Count; k++)
+            if (covering.Count == 1 && (f1 - f0) > 5 * report.Fps)
             {
-                if (grabbed[k] is { Length: > 0 } bytes)
+                var item = covering[0];
+                var third = (f1 - f0) / 3;
+                var windows = new (string Label, int Start, int End)[]
                 {
-                    images.Add(bytes);
-                    labels.Add($"{trackByRec[covering[k].RecordingId]} ({covering[k].Name})");
+                    ("Anfang", f0, f0 + third),
+                    ("Mitte", f0 + third, f0 + 2 * third),
+                    ("Ende", f0 + 2 * third, f1),
+                };
+                var keyframeTasks = windows.Select(w =>
+                {
+                    var kf = SceneDetector.PickBestFrame(analysis, item.RecordingId, w.Start, w.End);
+                    var src = report.Recordings[item.RecordingId].FirstOrDefault(s =>
+                        SyncStatus.IsSafe(s.Status) && s.Video is not null && s.Video.StartFrame <= kf && kf < s.Video.EndFrame)
+                        ?? item.Source;
+                    return FrameGrabber.GrabRecordingFrameJpegAsync(
+                        project, item.RecordingId, src.SourceIndex, src.Video!.StreamIndex, kf, 0, 512, ct);
+                }).ToArray();
+                var grabbedKeyframes = await Task.WhenAll(keyframeTasks);
+                for (var k = 0; k < windows.Length; k++)
+                {
+                    if (grabbedKeyframes[k] is { Length: > 0 } bytes)
+                    {
+                        images.Add(bytes);
+                        labels.Add($"{trackByRec[item.RecordingId]} ({windows[k].Label})");
+                    }
+                }
+            }
+            else
+            {
+                var grabTasks = covering.Select(item =>
+                    FrameGrabber.GrabRecordingFrameJpegAsync(
+                        project, item.RecordingId, item.Source.SourceIndex, item.Source.Video!.StreamIndex,
+                        item.BestFrame, 0, 512, ct)).ToArray();
+                var grabbed = await Task.WhenAll(grabTasks);
+
+                for (var k = 0; k < covering.Count; k++)
+                {
+                    if (grabbed[k] is { Length: > 0 } bytes)
+                    {
+                        images.Add(bytes);
+                        labels.Add($"{trackByRec[covering[k].RecordingId]} ({covering[k].Name})");
+                    }
                 }
             }
 
@@ -253,6 +299,7 @@ public static class AiSceneCatalogBuilder
                     "speech" => "Sprache / Ansage",
                     "applause" => "Applaus",
                     "quiet" => "Ruhige Pause",
+                    "ambient" => "Umgebung / Aktivität",
                     _ => "Aktive Szene / Musik",
                 },
                 Highlight = audioType == "quiet" ? 0.25 : 0.65,
@@ -267,11 +314,11 @@ public static class AiSceneCatalogBuilder
                     $"Erkannte Szene: {(f0 - report.StartFrame) / (double)report.Fps:0.0}s–{(f1 - report.StartFrame) / (double)report.Fps:0.0}s " +
                     $"(Grund: {detected.BoundaryReason} · Audio: {audioType}).\n" +
                     $"Gezeigte Bilder in Reihenfolge: {imgList}.\n" +
-                    "Beschreibe knapp was passiert (z.B. Gedicht/Ansage am Mikrofon, Klavierspiel, Applaus, Verbeugung, Strand, Kinder spielen, Autofahrt, verwackelt/verdeckt) " +
-                    (audioType == "speech"
+                    "Beschreibe knapp was sichtbar ist (z.B. Personen, Gespräch/Ansage, Auftritt, Musik, Applaus, Strand/Meer, Berge/Wanderweg, Stadt/Architektur, Aussicht, Naturdetail, verwackelt/verdeckt) " +
+                    (audioType == "speech" && covering.Count > 1
                         ? "In dieser Szene wird gesprochen (Gedicht oder Ansage). best_camera ist die Kamera, die das Gesicht der vortragenden Person am deutlichsten von vorne zeigt, nicht die Kamera mit der schönsten Totale.\n"
-                        : "und welche Kamera das Motiv am besten zeigt.\n") +
-                    "Gib genau dieses JSON zurück: {\"activity\":\"kurze Beschreibung\",\"best_camera\":\"V1|V2|...\",\"avoid_cameras\":[],\"highlight\":0.0-1.0,\"notes\":\"kurzer Grund\"}";
+                        : "und bewerte sowohl starke Umgebungs-/Motivaufnahmen ohne Personen als auch Momente mit Menschen ausgewogen.\n") +
+                    "Gib genau dieses JSON zurück: {\"activity\":\"kurze Beschreibung\",\"category\":\"personen_und_umgebung|landschaft|personen|architektur|detail|auftritt|uebergang\",\"has_people\":true,\"quality_note\":\"scharf|verwackelt|gegenlicht|verdeckt\",\"best_camera\":\"V1|V2|...\",\"avoid_cameras\":[],\"highlight\":0.0-1.0,\"notes\":\"kurzer Grund\"}";
 
                 try
                 {
@@ -280,6 +327,12 @@ public static class AiSceneCatalogBuilder
                     var root = doc.RootElement;
                     if (root.TryGetProperty("activity", out var aEl) && aEl.GetString() is { Length: > 0 } act)
                         entry.Activity = act;
+                    if (root.TryGetProperty("category", out var catEl) && catEl.GetString() is { Length: > 0 } cat)
+                        entry.Category = cat.Trim();
+                    if (root.TryGetProperty("has_people", out var hpEl) && hpEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        entry.HasPeople = hpEl.GetBoolean();
+                    if (root.TryGetProperty("quality_note", out var qnEl) && qnEl.GetString() is { Length: > 0 } qn)
+                        entry.QualityNote = qn.Trim();
                     if (root.TryGetProperty("best_camera", out var bEl) && bEl.GetString() is { Length: > 0 } best)
                         entry.BestCamera = best;
                     if (root.TryGetProperty("notes", out var nEl) && nEl.GetString() is { Length: > 0 } notes)

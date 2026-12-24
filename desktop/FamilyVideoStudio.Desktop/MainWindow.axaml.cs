@@ -21,7 +21,13 @@ public partial class MainWindow : Window
     private readonly LibMpvPlayer _mpv = new();
     private readonly LibMpvPlayer _leftMpv = new();
     private readonly LibMpvPlayer _rightMpv = new();
-    private readonly OllamaClient _ollama = new();
+    private readonly AppSettingsStore _settingsStore = new();
+    private AppSettings _settings = new();
+    private readonly bool _hasProjectsDirCliOverride;
+    private IOllamaClient _aiClient = new OllamaClient();
+    private List<string> _availableModels = [];
+    private Dictionary<string, IReadOnlyList<string>> _modelCapabilities = new(StringComparer.OrdinalIgnoreCase);
+    private bool _aiOnline;
     private MpvEdlPlan? _activeEdl;
     private readonly EditHistory<DraftSnapshot> _history = new();
     private readonly Dictionary<string, int> _liveBrightness = new(StringComparer.Ordinal);
@@ -31,11 +37,11 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _analysisCts;
     private (string Path, double Seek, int Brightness)? _pendingLeftPreview;
     private (string Path, double Seek, int Brightness)? _pendingRightPreview;
-    private bool _ollamaOnline;
 
     private bool _skipCuts = true;
     private bool _originalBrightness;
     private string? _edlDir;
+    private int _edlGeneration;
     private bool _busy;
     private string? _activeEdlDigest; // draft digest the loaded EDL was built from
 
@@ -44,7 +50,13 @@ public partial class MainWindow : Window
     public MainWindow(string? projectsDirectory)
     {
         InitializeComponent();
-        _store = new ProjectStore(projectsDirectory);
+        _settings = _settingsStore.Load();
+        _hasProjectsDirCliOverride = !string.IsNullOrWhiteSpace(projectsDirectory);
+        var effectiveProjectsDir = _hasProjectsDirCliOverride
+            ? projectsDirectory
+            : (!string.IsNullOrWhiteSpace(_settings.ProjectsDirectory) ? _settings.ProjectsDirectory : null);
+        _store = new ProjectStore(effectiveProjectsDir);
+        _aiClient = _settings.CreateAiClient();
         _edlDir = Path.Combine(Path.GetTempPath(), "FamilyVideoStudio", "edl");
         Directory.CreateDirectory(_edlDir);
 
@@ -62,16 +74,31 @@ public partial class MainWindow : Window
         Timeline.RollingEditPreview += OnTimelineRollingEditPreview;
         Timeline.RollingEditCommitted += OnTimelineRollingEditCommitted;
         Timeline.RollingEditEnded += OnTimelineRollingEditEnded;
+        Timeline.CutEdgeMoved += OnTimelineCutEdgeMoved;
         Timeline.SelectionChanged += (_, _) => UpdateCutButtons();
 
         KeyDown += OnWindowKeyDown;
         Closed += (_, _) =>
         {
+            if (_projectSettingsSaveTimer.IsEnabled)
+            {
+                _projectSettingsSaveTimer.Stop();
+                PersistProjectEditSettings();
+            }
             _analysisCts?.Cancel();
             _leftMpv.Dispose();
             _rightMpv.Dispose();
             _mpv.Dispose();
         };
+
+        _projectSettingsSaveTimer.Tick += (_, _) =>
+        {
+            _projectSettingsSaveTimer.Stop();
+            PersistProjectEditSettings();
+        };
+        TargetMinutesBox.TextChanged += (_, _) => ScheduleProjectSettingsSave();
+        DirectorPromptBox.TextChanged += (_, _) => ScheduleProjectSettingsSave();
+        CutKindBox.SelectionChanged += (_, _) => PersistProjectEditSettings();
 
         InitializeTitles();
         InitializeCameraSwitching();
@@ -83,7 +110,12 @@ public partial class MainWindow : Window
         InitializeTimeline();
         InitializePresets();
         RefreshProjectList();
-        _ = RefreshOllamaModelsAsync();
+        if (!string.IsNullOrWhiteSpace(_settings.LastProjectId)
+            && _store.ListProjects().Any(p => p.Id == _settings.LastProjectId))
+        {
+            OpenProject(_settings.LastProjectId);
+        }
+        _ = RefreshAiModelsAsync();
     }
 
     private void OnLeftPreviewHwndReady(nint hwnd)
@@ -104,72 +136,146 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task RefreshOllamaModelsAsync()
+    private string? ActiveAiModel
+    {
+        get
+        {
+            if (_availableModels.Count == 0)
+                return null;
+            if (!string.IsNullOrWhiteSpace(_settings.SelectedModel))
+            {
+                var match = _availableModels.FirstOrDefault(m =>
+                    string.Equals(m, _settings.SelectedModel, StringComparison.OrdinalIgnoreCase));
+                if (match is not null)
+                    return match;
+            }
+            return _availableModels[0];
+        }
+    }
+
+    private async Task RefreshAiModelsAsync()
     {
         try
         {
-            var models = await _ollama.ListModelsAsync();
-            _ollamaOnline = models.Count > 0;
-            OllamaModelBox.Items.Clear();
+            var models = await _aiClient.ListModelsAsync();
+            var caps = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var model in models)
-                OllamaModelBox.Items.Add(model);
-            if (models.Count > 0)
-                OllamaModelBox.SelectedIndex = 0;
-            UpdateAiCatalogStatus();
+                caps[model] = await _aiClient.GetCapabilitiesAsync(model);
+
+            _availableModels = models.ToList();
+            _modelCapabilities = caps;
+            _aiOnline = _availableModels.Count > 0;
         }
         catch
         {
-            _ollamaOnline = false;
-            OllamaModelBox.Items.Clear();
-            UpdateAiCatalogStatus();
+            _availableModels = [];
+            _modelCapabilities = new(StringComparer.OrdinalIgnoreCase);
+            _aiOnline = false;
         }
+        UpdateAiCatalogStatus();
         UpdateCutButtons();
     }
 
     private void UpdateAiCatalogStatus()
     {
-        AiSetupBtn.Classes.Set("accent", !_ollamaOnline);
-        if (!_ollamaOnline)
+        AiSettingsQuickBtn.Classes.Set("accent", !_aiOnline);
+        if (!_aiOnline)
         {
-            var exe = OllamaSetupService.FindOllamaExecutable();
-            AiCatalogStatusText.Text = exe is not null
-                ? "Ollama installiert (gestoppt) · Klicke „⚙ KI-Setup“ zum Starten."
-                : "Ollama nicht gefunden · Klicke „⚙ KI-Setup“ zum Installieren.";
+            if (_settings.AiProvider == AiProviderKind.OpenAiCompatible)
+            {
+                AiCatalogStatusText.Text = $"KI-Server ({_settings.OpenAiUrl}) nicht erreichbar · Klicke ⚙.";
+            }
+            else
+            {
+                AiCatalogStatusText.Text = "Ollama nicht aktiv · Klicke ⚙ für KI-Einstellungen.";
+            }
             return;
         }
+
+        var model = ActiveAiModel;
         if (_cachedCatalog is not null)
         {
-            AiCatalogStatusText.Text = $"KI-Szenenkatalog bereit ({_cachedCatalog.Scenes.Count} Szenen · {_cachedCatalog.Model}).";
+            AiCatalogStatusText.Text = $"{model} · Szenenkatalog bereit ({_cachedCatalog.Scenes.Count} Szenen).";
         }
         else
         {
-            AiCatalogStatusText.Text = "Ollama bereit · Szenenkatalog wird bei KI-Schnitt erstellt.";
+            AiCatalogStatusText.Text = $"{model} bereit · Szenenkatalog wird bei KI-Schnitt erstellt.";
         }
     }
 
-    private void OnRefreshOllamaClick(object? sender, RoutedEventArgs e) => _ = RefreshOllamaModelsAsync();
+    private async void OnSettingsClick(object? sender, RoutedEventArgs e) => await OpenSettingsDialogAsync();
 
-    private async void OnAiSetupClick(object? sender, RoutedEventArgs e) => await OpenAiSetupDialogAsync();
-
-    private async Task<bool> OpenAiSetupDialogAsync()
+    private async Task<bool> OpenSettingsDialogAsync()
     {
-        var dialog = new AiSetupDialog(_ollama);
+        var dialog = new SettingsDialog(_settings, _store.DirectoryPath);
         await dialog.ShowDialog(this);
-        await RefreshOllamaModelsAsync();
-        if (!string.IsNullOrWhiteSpace(dialog.SelectedModel))
+        if (dialog.Result is { } updated)
         {
-            for (var i = 0; i < OllamaModelBox.Items.Count; i++)
+            var previousDir = _store.DirectoryPath;
+            _settings = updated;
+            _settingsStore.Save(_settings);
+            _aiClient = _settings.CreateAiClient();
+
+            var targetDir = !string.IsNullOrWhiteSpace(_settings.ProjectsDirectory)
+                ? _settings.ProjectsDirectory
+                : ProjectStore.DefaultProjectsDirectory();
+            if (!string.Equals(Path.GetFullPath(targetDir), Path.GetFullPath(previousDir), StringComparison.OrdinalIgnoreCase))
             {
-                if (string.Equals(OllamaModelBox.Items[i] as string, dialog.SelectedModel, StringComparison.OrdinalIgnoreCase))
-                {
-                    OllamaModelBox.SelectedIndex = i;
-                    break;
-                }
+                SwitchProjectsDirectory(targetDir, persist: false);
             }
-            Announce($"KI-Modell „{dialog.SelectedModel}“ ist einsatzbereit.");
-            return true;
+
+            await RefreshAiModelsAsync();
+            if (_aiOnline && ActiveAiModel is { } model)
+            {
+                Announce($"Einstellungen gespeichert · {_settings.ProviderDisplayName}: {model}");
+                return true;
+            }
+            Announce($"Einstellungen gespeichert · {_settings.ProviderDisplayName} ({_settings.EffectiveAiUrl}) derzeit ohne Modell.");
+            return false;
         }
-        return _ollamaOnline && OllamaModelBox.SelectedItem is string;
+        return _aiOnline && !string.IsNullOrWhiteSpace(ActiveAiModel);
+    }
+
+    private bool _applyingPromptTemplate;
+    private bool _loadingProjectSettings;
+    private readonly DispatcherTimer _projectSettingsSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+
+    private static string ProfileForPreset(string presetId) => presetId switch
+    {
+        "concert-calm" or "concert-dynamic" or "stage-performance" => "konzert",
+        "family-event" => "familie",
+        _ => "urlaub",
+    };
+
+    private void ScheduleProjectSettingsSave()
+    {
+        if (_loadingProjectSettings || _project is null) return;
+        _projectSettingsSaveTimer.Stop();
+        _projectSettingsSaveTimer.Start();
+    }
+
+    private void PersistProjectEditSettings()
+    {
+        if (_loadingProjectSettings || _project is null) return;
+        try
+        {
+            var presetId = SelectedPreset.Id;
+            _project.Profile = ProfileForPreset(presetId);
+            _project.EditSettings = new ProjectEditSettings
+            {
+                PresetId = presetId,
+                TargetMinutes = TargetMinutesBox.Text?.Trim(),
+                Prompt = DirectorPromptBox.Text,
+                CutKind = SelectedCutKind,
+                SkipCuts = _skipCuts,
+                FollowPlayhead = FollowPlayheadCheck.IsChecked == true,
+            };
+            _store.SaveAtomic(_project);
+        }
+        catch
+        {
+            // Avoid interrupting editing if disk write transiently fails.
+        }
     }
 
     private void InitializePresets()
@@ -177,8 +283,17 @@ public partial class MainWindow : Window
         PresetBox.Items.Clear();
         foreach (var preset in EditPreset.BuiltIn)
             PresetBox.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = preset.Id });
-        PresetBox.SelectedIndex = 1; // Default: Konzert · Musikalisch-dynamisch
-        UpdatePresetUi();
+        SelectPresetById("concert-dynamic");
+        UpdatePresetUi(applyDefaultPrompt: true);
+    }
+
+    private void SelectPresetById(string presetId)
+    {
+        var item = PresetBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag as string == presetId);
+        if (item is not null)
+            PresetBox.SelectedItem = item;
+        else if (PresetBox.Items.Count > 0)
+            PresetBox.SelectedIndex = 0;
     }
 
     private EditPreset SelectedPreset
@@ -190,14 +305,20 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnPresetSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdatePresetUi();
+    private void OnPresetSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        UpdatePresetUi(applyDefaultPrompt: !_applyingPromptTemplate && !_loadingProjectSettings);
+        PersistProjectEditSettings();
+    }
 
-    private void UpdatePresetUi()
+    private void UpdatePresetUi(bool applyDefaultPrompt = false)
     {
         if (PresetBox.SelectedItem is null) return;
         var preset = SelectedPreset;
         PresetDescriptionText.Text = preset.Description;
         TargetDurationRow.IsVisible = preset.Strategy == CutStrategy.CondenseHighlights;
+        if (applyDefaultPrompt)
+            DirectorPromptBox.Text = preset.DefaultPrompt;
     }
 
     private void OnVideoHostHwndReady(nint hwnd)
@@ -269,14 +390,73 @@ public partial class MainWindow : Window
     {
         try
         {
+            if (_projectSettingsSaveTimer.IsEnabled)
+            {
+                _projectSettingsSaveTimer.Stop();
+                PersistProjectEditSettings();
+            }
             _mpv.Pause();
             _project = _store.Read(projectId);
+            if (!string.Equals(_settings.LastProjectId, projectId, StringComparison.Ordinal))
+            {
+                _settings.LastProjectId = projectId;
+                _settingsStore.Save(_settings);
+            }
             _history.Clear();
             _liveBrightness.Clear();
             _cachedAnalysis = null;
             _cachedCatalog = AiSceneCatalogBuilder.TryLoadCached(_store.DirectoryPath, _project);
             LoadScenesForOpenProject();
-            _aiReasons = new Dictionary<int, string>();
+            _aiReasons = _project.DirectorEvaluations is { Count: > 0 } evals
+                ? evals.Where(e => e.Kept && !string.IsNullOrWhiteSpace(e.Reason))
+                    .GroupBy(e => e.StartFrame)
+                    .ToDictionary(g => g.Key, g => g.First().Reason)
+                : new Dictionary<int, string>();
+
+            _loadingProjectSettings = true;
+            _applyingPromptTemplate = true;
+            try
+            {
+                var saved = _project.EditSettings;
+                var lastRun = _project.DirectorHistory?.FirstOrDefault();
+                var presetId = saved?.PresetId is { Length: > 0 } sp && EditPreset.BuiltIn.Any(p => p.Id == sp)
+                    ? sp
+                    : (lastRun?.Preset is { Length: > 0 } lp && EditPreset.BuiltIn.Any(p => p.Id == lp)
+                        ? lp
+                        : (_project.Profile switch
+                        {
+                            "urlaub" => "vacation-highlights",
+                            "familie" => "family-event",
+                            _ => "concert-dynamic",
+                        }));
+                SelectPresetById(presetId);
+                UpdatePresetUi(applyDefaultPrompt: false);
+
+                TargetMinutesBox.Text = saved?.TargetMinutes is not null
+                    ? saved.TargetMinutes
+                    : (lastRun?.TargetMinutes is { } m ? m.ToString("0.##", CultureInfo.CurrentCulture) : "");
+
+                DirectorPromptBox.Text = saved?.Prompt is not null
+                    ? saved.Prompt
+                    : (!string.IsNullOrWhiteSpace(lastRun?.Prompt) ? lastRun!.Prompt : SelectedPreset.DefaultPrompt);
+
+                var cutKind = saved?.CutKind ?? "break";
+                var cutItem = CutKindBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag as string == cutKind);
+                if (cutItem is not null) CutKindBox.SelectedItem = cutItem;
+
+                _skipCuts = saved?.SkipCuts ?? true;
+                UpdateModeButtons();
+
+                var follow = saved?.FollowPlayhead ?? true;
+                FollowPlayheadCheck.IsChecked = follow;
+                Timeline.FollowPlayhead = follow;
+            }
+            finally
+            {
+                _applyingPromptTemplate = false;
+                _loadingProjectSettings = false;
+            }
+
             UpdateAiCatalogStatus();
             if (_project.Draft is { } draft)
             {
@@ -329,6 +509,8 @@ public partial class MainWindow : Window
         var hasGaps = _project.Draft.Warnings.Count > 0
             || _project.Draft.Video.Any(c => c.Recording is null)
             || _project.Draft.Audio.Any(c => c.Recording is null)
+            || (!_skipCuts && (ConcertDraftEngine.UncutVideo(_project).Any(c => c.Recording is null)
+                || ConcertDraftEngine.BuildMasterAudio(_project.Synchronization).Any(c => c.Recording is null)))
             || introCard?.Alone == true || outroCard?.Alone == true // cards alone play silence
             || (_skipCuts && _project.Draft.AudioTracks is { Count: > 0 }); // free tracks start after silence
         if (hasGaps)
@@ -354,8 +536,10 @@ public partial class MainWindow : Window
         }
         ShowPreviewBlocked(null);
         var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        var videoPath = Path.Combine(_edlDir!, $"{_project.Id}_video.edl");
-        var audioPath = Path.Combine(_edlDir!, $"{_project.Id}_audio.edl");
+        var modeTag = _skipCuts ? "cut" : "original";
+        var slot = (++_edlGeneration) & 1;
+        var videoPath = Path.Combine(_edlDir!, $"{_project.Id}_video_{modeTag}_{slot}.edl");
+        var audioPath = Path.Combine(_edlDir!, $"{_project.Id}_audio_{modeTag}_{slot}.edl");
         File.WriteAllText(videoPath, _activeEdl.VideoEdl, utf8NoBom);
 
         var hasAudioEntries = _activeEdl.AudioEdl.Contains('%');
@@ -506,12 +690,21 @@ public partial class MainWindow : Window
         }
     }
 
+    private string? RecordingAtFrame(int frame)
+    {
+        if (_project?.Draft is null) return null;
+        if (_skipCuts)
+            return _project.Draft.Video.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame)?.Recording;
+        return _activeEdl?.Segments.FirstOrDefault(s => frame >= s.OriginalStartFrame && frame < s.OriginalEndFrame)?.RecordingId
+            ?? _project.Draft.Video.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame)?.Recording;
+    }
+
     private void ApplyLiveBrightnessForFrame(int frame)
     {
         if (_project?.Draft is null) return;
-        var clip = _project.Draft.Video.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame);
-        var level = (!_originalBrightness && clip?.Recording is not null)
-            ? _liveBrightness.GetValueOrDefault(clip.Recording, 0)
+        var recordingId = RecordingAtFrame(frame);
+        var level = (!_originalBrightness && recordingId is not null)
+            ? _liveBrightness.GetValueOrDefault(recordingId, 0)
             : 0;
         _mpv.SetBrightnessPercent(level, MpvEdlBuilder.BuildBrightnessGlslShader);
     }
@@ -522,19 +715,48 @@ public partial class MainWindow : Window
         {
             ProjectTitleBadge.Text = "Kein Projekt geöffnet";
             DurationBadge.Text = "Filmdauer —";
+            CutLengthBadge.IsVisible = false;
             return;
         }
         ProjectTitleBadge.Text = _project.Name;
         if (_project.Draft is { } draft && _project.Synchronization is { } sync)
         {
-            var kept = draft.Video.Sum(c => c.EndFrame - c.StartFrame);
+            // Length of the exported film, including title cards that stand alone.
+            var kept = (int)Math.Round(CardTiming.Of(draft, sync.Fps).TotalSeconds * sync.Fps);
             var total = sync.EndFrame - sync.StartFrame;
-            DurationBadge.Text = $"Film {TimelineControl.FormatTime(kept, sync.Fps)} / {TimelineControl.FormatTime(total, sync.Fps)}";
+            CutLengthText.Text = $"Schnittlänge {TimelineControl.FormatTime(kept, sync.Fps)}";
+            ToolTip.SetTip(CutLengthBadge, $"Länge des fertigen Films inklusive Titelkarten. Original: {TimelineControl.FormatTime(total, sync.Fps)}");
+            CutLengthBadge.IsVisible = true;
+            DurationBadge.Text = _skipCuts
+                ? $"Film {TimelineControl.FormatTime(kept, sync.Fps)} / {TimelineControl.FormatTime(total, sync.Fps)}"
+                : $"Original {TimelineControl.FormatTime(total, sync.Fps)} (Schnitt {TimelineControl.FormatTime(kept, sync.Fps)})";
         }
         else
         {
             DurationBadge.Text = "Kein Schnittentwurf";
+            CutLengthBadge.IsVisible = false;
         }
+    }
+
+    private bool IsConcertProject =>
+        !string.Equals(_project?.Profile, "urlaub", StringComparison.OrdinalIgnoreCase)
+        && !string.Equals(_project?.Profile, "familie", StringComparison.OrdinalIgnoreCase);
+
+    private void RemoveRange(int start, int end, string successMessage)
+    {
+        if (_project?.Draft is null) return;
+        ExecuteDraftEdit(
+            () => ConcertDraftEngine.ApplyCut(_project!, start, end, SelectedCutKind, allowUnlockMusic: !IsConcertProject),
+            successMessage,
+            focusFrame: end);
+    }
+
+    private void OnTimelineCutEdgeMoved(int cutIndex, bool isStartEdge, int newFrame)
+    {
+        ExecuteDraftEdit(
+            () => ConcertDraftEngine.MoveCutEdge(_project!, cutIndex, isStartEdge, newFrame, SelectedCutKind, allowUnlockMusic: !IsConcertProject),
+            "Schnittkante verschoben.",
+            focusFrame: newFrame);
     }
 
     private void UpdateMonitorHud(int frame)
@@ -542,19 +764,67 @@ public partial class MainWindow : Window
         if (_project?.Draft is null || _project.Synchronization is null)
         {
             MonitorHudText.Text = "Bereit";
+            OriginalOverlayPanel.IsVisible = false;
             return;
         }
         var sync = _project.Synchronization;
         var clip = _project.Draft.Video.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame);
-        var camName = clip?.Recording is not null
-            ? (_project.Recordings.FirstOrDefault(r => r.Id == clip.Recording)?.Name ?? "Aufnahme")
+        var recordingId = RecordingAtFrame(frame);
+        var camName = recordingId is not null
+            ? (_project.Recordings.FirstOrDefault(r => r.Id == recordingId)?.Name ?? "Aufnahme")
             : "Entfernt / Lücke";
-        var level = clip?.Recording is not null ? _liveBrightness.GetValueOrDefault(clip.Recording, 0) : 0;
+        var level = recordingId is not null ? _liveBrightness.GetValueOrDefault(recordingId, 0) : 0;
         var bright = _originalBrightness ? " · Helligkeit: Vorher" : (level != 0 ? $" · Helligkeit {FormatBrightness(level)}" : "");
+        var inCut = _project.Draft.Cuts.Any(c => frame >= c.StartFrame && frame < c.EndFrame);
         var mode = _skipCuts ? "Gekürzt" : "Original";
         var reasonNote = clip is not null && _aiReasons.TryGetValue(clip.StartFrame, out var r) && !string.IsNullOrWhiteSpace(r)
             ? $" · KI: {r}" : "";
         MonitorHudText.Text = $"{camName} · {TimelineControl.FormatTime(frame, sync.Fps)} · {mode}{bright}{reasonNote}";
+
+        OriginalOverlayPanel.IsVisible = !_skipCuts;
+        if (!_skipCuts)
+        {
+            if (inCut)
+            {
+                OriginalStatusPill.Background = new SolidColorBrush(Color.Parse("#6D1F1C"));
+                OriginalStatusPill.BorderBrush = new SolidColorBrush(Color.Parse("#F87171"));
+                OriginalStatusText.Text = "✕ WEGGESCHNITTEN";
+                OriginalQuickToggleBtn.Content = "+ In Schnitt";
+                OriginalInspectBtn.IsVisible = true;
+            }
+            else
+            {
+                OriginalStatusPill.Background = new SolidColorBrush(Color.Parse("#154D38"));
+                OriginalStatusPill.BorderBrush = new SolidColorBrush(Color.Parse("#34D399"));
+                OriginalStatusText.Text = "✓ IM ENDCLIP ENTHALTEN";
+                OriginalQuickToggleBtn.Content = "✂ Entfernen";
+                OriginalInspectBtn.IsVisible = false;
+            }
+            OriginalQuickToggleBtn.IsEnabled = !_busy;
+            OriginalInspectBtn.IsEnabled = !_busy;
+        }
+    }
+
+    private void OnOriginalQuickToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (_project?.Draft is null || _project.Synchronization is null || _busy) return;
+        var frame = Timeline.PlayheadFrame;
+        if (_project.Draft.Cuts.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame) is { } cut)
+        {
+            OnTimelineRestoreCutRequested(cut.StartFrame, cut.EndFrame);
+        }
+        else if (ConcertDraftEngine.ShotAt(_project, frame) is { } shot)
+        {
+            RemoveRange(shot.Start, shot.End, "Clip aus dem Schnitt entfernt.");
+        }
+    }
+
+    private async void OnOriginalInspectCutClick(object? sender, RoutedEventArgs e)
+    {
+        if (_project?.Draft is null || _project.Synchronization is null || _busy) return;
+        var frame = Timeline.PlayheadFrame;
+        if (_project.Draft.Cuts.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame) is { } cut)
+            await OpenCutInspectorAsync(cut.StartFrame, cut.EndFrame);
     }
 
     private void UpdateCutButtons()
@@ -578,6 +848,7 @@ public partial class MainWindow : Window
         SetOutBtn.IsEnabled = hasDraft && !_busy;
         CutSelectionBtn.IsEnabled = hasDraft && hasSel && !_busy;
         ClearSelectionBtn.IsEnabled = hasDraft && hasSel && !_busy;
+        InspectRangeBtn.IsEnabled = hasDraft && !_busy && (hasSel || (_project?.Draft?.Cuts.Count ?? 0) > 0);
         ProtectMusicBtn.IsEnabled = hasDraft && hasSel && !_busy;
         SplitBtn.IsEnabled = hasDraft && !_busy;
         UndoBtn.IsEnabled = hasDraft && _history.UndoCount > 0 && !_busy;
@@ -586,7 +857,7 @@ public partial class MainWindow : Window
         RedoBtn.Content = _history.RedoCount > 0 ? $"↪ Wiederholen ({_history.RedoCount})" : "↪ Wiederholen";
         ZoomSelectionBtn.IsEnabled = hasDraft && hasSel;
         ApplySmartCutBtn.IsEnabled = hasDraft && !_busy;
-        RebuildCatalogBtn.IsEnabled = hasDraft && _ollamaOnline && !_busy;
+        RebuildCatalogBtn.IsEnabled = hasDraft && _aiOnline && !_busy;
         UpdateSyncPanelLock();
         UpdateApprovalUi(hasDraft);
     }
@@ -787,6 +1058,78 @@ public partial class MainWindow : Window
             focusFrame: start);
     }
 
+    private async void OnInspectRangeClick(object? sender, RoutedEventArgs e)
+    {
+        if (_project?.Draft is null || _project.Synchronization is null || _busy) return;
+        int start, end;
+        if (Timeline.Selection is { } sel)
+        {
+            (start, end) = (sel.Start, sel.End);
+        }
+        else if (_project.Draft.Cuts.FirstOrDefault(c => Timeline.PlayheadFrame >= c.StartFrame && Timeline.PlayheadFrame < c.EndFrame) is { } currentCut)
+        {
+            (start, end) = (currentCut.StartFrame, currentCut.EndFrame);
+        }
+        else if (_project.Draft.Cuts.Count > 0)
+        {
+            var playhead = Timeline.PlayheadFrame;
+            var bestCut = _project.Draft.Cuts
+                .OrderBy(c => Math.Min(Math.Abs(c.StartFrame - playhead), Math.Abs(c.EndFrame - playhead)))
+                .First();
+            (start, end) = (bestCut.StartFrame, bestCut.EndFrame);
+        }
+        else
+        {
+            Announce("Markiere zuerst einen Bereich oder erstelle eine Kürzung.");
+            return;
+        }
+        await OpenCutInspectorAsync(start, end);
+    }
+
+    private async Task OpenCutInspectorAsync(int startFrame, int endFrame)
+    {
+        if (_project?.Draft is null || _project.Synchronization is null || _busy) return;
+        _mpv.Pause();
+        if (_cachedCatalog is null || _cachedCatalog.SyncDigest != _project.Draft.SyncDigest)
+            _cachedCatalog = AiSceneCatalogBuilder.TryLoadCached(_store.DirectoryPath, _project);
+        if (_cachedAnalysis is null || _cachedAnalysis.SyncDigest != _project.Draft.SyncDigest)
+            _cachedAnalysis = MediaSignalAnalyzer.TryLoadCached(_store.DirectoryPath, _project.Id, _project.Draft.SyncDigest);
+
+        var dialog = new CutInspectorDialog(
+            _project,
+            startFrame,
+            endFrame,
+            _cachedCatalog,
+            _cachedAnalysis,
+            _aiClient,
+            ActiveAiModel,
+            _aiOnline,
+            restoreClips: spans =>
+            {
+                if (spans.Count == 0) return;
+                ExecuteDraftEdit(
+                    () => ConcertDraftEngine.RestoreCuts(_project!, spans),
+                    spans.Count == 1 ? "Clip in die Zeitleiste übernommen." : $"{spans.Count} Clips in die Zeitleiste übernommen.",
+                    focusFrame: spans.Min(s => s.Start));
+            },
+            previewFrame: frame =>
+            {
+                Timeline.PlayheadFrame = frame;
+                var inCut = _project.Draft.Cuts.Any(c => frame >= c.StartFrame && frame < c.EndFrame);
+                if (_skipCuts && inCut)
+                {
+                    _skipCuts = false;
+                    UpdateModeButtons();
+                    ReloadPlayback(keepFrame: frame, autoPlay: false);
+                }
+                else
+                {
+                    OnTimelineSeekRequested(frame);
+                }
+            });
+        await dialog.ShowDialog(this);
+    }
+
     private void OnTimelineSwitchRecordingRequested(int frame, string recordingId)
     {
         var name = _project?.Recordings.FirstOrDefault(r => r.Id == recordingId)?.Name ?? "Kamera";
@@ -934,7 +1277,9 @@ public partial class MainWindow : Window
         if (_skipCuts) return;
         _skipCuts = true;
         UpdateModeButtons();
+        PersistProjectEditSettings();
         ReloadPlayback(keepFrame: Timeline.PlayheadFrame, autoPlay: !_mpv.IsPaused);
+        Announce("Ansicht: Gekürzt (Schnittfassung).");
     }
 
     private void OnModeUncutClick(object? sender, RoutedEventArgs e)
@@ -942,13 +1287,17 @@ public partial class MainWindow : Window
         if (!_skipCuts) return;
         _skipCuts = false;
         UpdateModeButtons();
+        PersistProjectEditSettings();
         ReloadPlayback(keepFrame: Timeline.PlayheadFrame, autoPlay: !_mpv.IsPaused);
+        Announce("Ansicht: Original (alle entfernten Bereiche werden mit abgespielt).");
     }
 
     private void UpdateModeButtons()
     {
         ModeCutBtn.Classes.Set("active-toggle", _skipCuts);
         ModeUncutBtn.Classes.Set("active-toggle", !_skipCuts);
+        Timeline.ShowOriginal = !_skipCuts;
+        UpdateProjectHeader();
     }
 
     private void OnBrightAfterClick(object? sender, RoutedEventArgs e)
@@ -1021,10 +1370,7 @@ public partial class MainWindow : Window
     {
         if (Timeline.Selection is not { } sel) return;
         Timeline.SetSelection(null, null);
-        ExecuteDraftEdit(
-            () => ConcertDraftEngine.ApplyCut(_project!, sel.Start, sel.End, SelectedCutKind),
-            "Ausgewählter Bereich entfernt.",
-            focusFrame: sel.End);
+        RemoveRange(sel.Start, sel.End, "Ausgewählter Bereich entfernt.");
     }
 
     private void OnClearSelectionClick(object? sender, RoutedEventArgs e) => Timeline.SetSelection(null, null);
@@ -1091,8 +1437,9 @@ public partial class MainWindow : Window
             RefreshProjectList();
             OpenProject(created.Id);
             // Automatically pick a matching Smart-Cut preset for vacation/family projects.
-            if (created.Profile == "urlaub") PresetBox.SelectedIndex = 2;
-            else if (created.Profile == "familie") PresetBox.SelectedIndex = 3;
+            if (created.Profile == "urlaub") SelectPresetById("vacation-highlights");
+            else if (created.Profile == "familie") SelectPresetById("family-event");
+            PersistProjectEditSettings();
             Announce($"Neues Projekt „{created.Name}“ angelegt und synchronisiert.");
         }
     }
@@ -1111,7 +1458,17 @@ public partial class MainWindow : Window
         });
         var path = folders.FirstOrDefault()?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path)) return;
+        SwitchProjectsDirectory(path, persist: !_hasProjectsDirCliOverride);
+    }
+
+    private void SwitchProjectsDirectory(string path, bool persist)
+    {
         _store = new ProjectStore(path);
+        if (persist)
+        {
+            _settings.ProjectsDirectory = path;
+            _settingsStore.Save(_settings);
+        }
         _project = null;
         Timeline.SetProject(null);
         RefreshProjectList();
@@ -1131,10 +1488,9 @@ public partial class MainWindow : Window
     private async void OnRebuildCatalogClick(object? sender, RoutedEventArgs e)
     {
         if (_project?.Draft is null || _project.Synchronization is null || _busy) return;
-        var model = OllamaModelBox.SelectedItem as string;
-        if (string.IsNullOrWhiteSpace(model))
+        if (string.IsNullOrWhiteSpace(ActiveAiModel))
         {
-            Announce("Wähle zuerst ein lokales Ollama-Vision-Modell aus.", isError: true);
+            Announce("Wähle zuerst in den Einstellungen (⚙) ein lokales Vision-Modell aus.", isError: true);
             return;
         }
         await RunAnalysisAndCutAsync(forceRebuildCatalog: true, runDirectorOnly: false);
@@ -1161,10 +1517,14 @@ public partial class MainWindow : Window
 
     private async Task<(List<string> Installed, Dictionary<string, IReadOnlyList<string>> Caps)> InstalledModelCapabilitiesAsync(CancellationToken ct)
     {
-        var installed = OllamaModelBox.Items.OfType<string>().ToList();
+        var installed = _availableModels.ToList();
         var caps = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (var model in installed)
-            caps[model] = await _ollama.GetCapabilitiesAsync(model, ct);
+        {
+            caps[model] = _modelCapabilities.TryGetValue(model, out var cached)
+                ? cached
+                : await _aiClient.GetCapabilitiesAsync(model, ct);
+        }
         return (installed, caps);
     }
 
@@ -1174,13 +1534,17 @@ public partial class MainWindow : Window
 
         var preset = SelectedPreset;
         var userPrompt = DirectorPromptBox.Text?.Trim() ?? "";
-        var selectedModel = OllamaModelBox.SelectedItem as string;
-        var wantsAi = !string.IsNullOrWhiteSpace(userPrompt) || forceRebuildCatalog || (_ollamaOnline && _cachedCatalog is not null);
+        var selectedModel = ActiveAiModel;
+        var isCustomPrompt = !string.IsNullOrWhiteSpace(userPrompt)
+            && !string.Equals(userPrompt, preset.DefaultPrompt.Trim(), StringComparison.Ordinal);
+        var wantsAi = forceRebuildCatalog
+            || (_aiOnline && (!string.IsNullOrWhiteSpace(userPrompt) || _cachedCatalog is not null))
+            || isCustomPrompt;
 
-        if (wantsAi && (!_ollamaOnline || string.IsNullOrWhiteSpace(selectedModel)))
+        if (wantsAi && (!_aiOnline || string.IsNullOrWhiteSpace(selectedModel)))
         {
-            var ready = await OpenAiSetupDialogAsync();
-            selectedModel = OllamaModelBox.SelectedItem as string;
+            var ready = await OpenSettingsDialogAsync();
+            selectedModel = ActiveAiModel;
             if (!ready || string.IsNullOrWhiteSpace(selectedModel))
             {
                 Announce("KI-Einrichtung nicht abgeschlossen. Lasse das Prompt-Feld leer für den schnellen Standard-Smart-Schnitt.", isError: true);
@@ -1235,7 +1599,10 @@ public partial class MainWindow : Window
             {
                 if (forceRebuildCatalog || _cachedCatalog is null || _cachedCatalog.SyncDigest != _project.Draft.SyncDigest)
                 {
-                    if (OllamaClient.IsLikelyVisionModel(selectedModel) || forceRebuildCatalog)
+                    var selectedCaps = await _aiClient.GetCapabilitiesAsync(selectedModel, _analysisCts.Token);
+                    var isVision = selectedCaps.Contains("vision", StringComparer.OrdinalIgnoreCase)
+                        || OllamaClient.IsLikelyVisionModel(selectedModel);
+                    if (isVision || forceRebuildCatalog)
                     {
                         AnalysisProgressPanel.IsVisible = true;
                         AnalysisProgressBar.Value = 0;
@@ -1244,7 +1611,7 @@ public partial class MainWindow : Window
                             ? $"Starte Vision-Szenenanalyse ({visionModel}) …"
                             : $"Starte Vision-Szenenanalyse ({visionModel}; {selectedModel} denkt bei Bildern zu lange) …";
                         _cachedCatalog = await AiSceneCatalogBuilder.BuildAsync(
-                            _project, _cachedAnalysis, _ollama, visionModel, progress, _analysisCts.Token);
+                            _project, _cachedAnalysis, _aiClient, visionModel, progress, _analysisCts.Token);
                         AiSceneCatalogBuilder.SaveCached(_store.DirectoryPath, _project.Id, _cachedCatalog);
                         UpdateAiCatalogStatus();
                         UpdateTimelineScenes();
@@ -1265,7 +1632,7 @@ public partial class MainWindow : Window
                     : $"KI-Regie denkt nach ({directorModel}; {selectedModel} denkt zu lange für die Regie) …";
                 var aiResult = await AiDirectorEngine.ApplyAsync(
                     _project, preset, _cachedAnalysis, _cachedCatalog, userPrompt,
-                    _ollama, directorModel, targetSeconds, progress, _analysisCts.Token);
+                    _aiClient, directorModel, targetSeconds, progress, _analysisCts.Token);
                 _aiReasons = aiResult.ReasonsByStartFrame;
                 DirectorHistory.Record(_project, userPrompt, preset, targetSeconds, aiResult); // Ticket 14
                 _store.SaveAtomic(_project);

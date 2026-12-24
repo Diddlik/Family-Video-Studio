@@ -24,7 +24,10 @@ public static class AiDirectorEngine
         string? VisionBestCamera,
         double Highlight,
         bool ProtectedMusic,
-        List<CameraOption> AvailableCameras);
+        List<CameraOption> AvailableCameras,
+        string Category = "",
+        bool? HasPeople = null,
+        string QualityNote = "");
 
     private sealed record CameraOption(
         string RecordingId,
@@ -103,7 +106,7 @@ public static class AiDirectorEngine
 
             var slice = candidates.Skip(b * batchSize).Take(batchSize).ToList();
             var totalSec = totalFrames / (double)report.Fps;
-            var sysPrompt = BuildSystemPrompt(allowCutting, targetSec, totalSec);
+            var sysPrompt = BuildSystemPrompt(allowCutting, project.Recordings.Count > 1, targetSec, totalSec);
             var userMessage = BuildBatchPrompt(preset, camProfilesText, userPrompt, slice, report.Fps, report.StartFrame, allowCutting, targetSec, totalSec);
 
             var rawJson = await ollama.ChatJsonAsync(model, sysPrompt, userMessage, null, ct);
@@ -185,10 +188,12 @@ public static class AiDirectorEngine
         }
 
         var reasons = new Dictionary<int, string>();
+        var cameraNamesByStart = new Dictionary<int, string?>();
         var videoSpans = new List<MediaSpan>();
         foreach (var (seg, cam, reason) in ordered)
         {
             reasons[seg.StartFrame] = reason;
+            cameraNamesByStart[seg.StartFrame] = cam?.Name;
             videoSpans.Add(cam is not null
                 ? new MediaSpan
                 {
@@ -199,6 +204,45 @@ public static class AiDirectorEngine
                     StreamIndex = cam.StreamIndex,
                 }
                 : new MediaSpan { StartFrame = seg.StartFrame, EndFrame = seg.EndFrame });
+        }
+
+        var evaluations = new List<DirectorSegmentEvaluation>(candidates.Count);
+        foreach (var seg in candidates.OrderBy(c => c.StartFrame))
+        {
+            decisions.TryGetValue(seg.Id, out var dec);
+            var kept = keptIds.Contains(seg.Id);
+            var outcome = kept
+                ? "kept"
+                : (dec is null ? "fallback" : (!dec.Keep ? "ai_rejected" : "budget_cut"));
+            var bestVisual = seg.AvailableCameras.Count > 0 ? seg.AvailableCameras.Max(c => c.VisualScore) : 0.5;
+            var bestFace = seg.AvailableCameras.Count > 0 ? seg.AvailableCameras.Max(c => c.FaceScore) : 0.0;
+            var reason = !string.IsNullOrWhiteSpace(dec?.Reason)
+                ? dec!.Reason.Trim()
+                : outcome switch
+                {
+                    "budget_cut" => "Zielzeit-Kürzung: andere Szenen hatten höheren Score",
+                    "ai_rejected" => "Von KI-Regie aussortiert",
+                    "fallback" => "Ohne KI-Antwort (Standardregel)",
+                    _ => seg.Activity,
+                };
+            cameraNamesByStart.TryGetValue(seg.StartFrame, out var camName);
+            evaluations.Add(new DirectorSegmentEvaluation
+            {
+                StartFrame = seg.StartFrame,
+                EndFrame = seg.EndFrame,
+                Kept = kept,
+                Outcome = outcome,
+                AiKeep = dec?.Keep,
+                AiScore = dec?.Score,
+                CombinedScore = Math.Round(ComputeCombinedScore(seg, dec), 3),
+                Highlight = Math.Round(seg.Highlight, 3),
+                VisualScore = Math.Round(bestVisual, 3),
+                FaceScore = Math.Round(bestFace, 3),
+                AudioType = seg.AudioType,
+                Activity = seg.Activity,
+                Reason = reason,
+                CameraName = camName,
+            });
         }
 
         draft.Video = ConcertDraftEngine.CompactVideo(videoSpans);
@@ -212,6 +256,7 @@ public static class AiDirectorEngine
         draft.Digest = ConcertDraftEngine.ComputeDraftDigest(draft);
         ConcertDraftValidator.Validate(project, draft);
         project.Draft = draft;
+        project.DirectorEvaluations = evaluations;
         project.ExportApproval = null;
 
         var keptFrames = draft.Video.Sum(v => v.EndFrame - v.StartFrame);
@@ -348,7 +393,8 @@ public static class AiDirectorEngine
                 candidates.Add(new CandidateSegment(
                     id++, pos, cutEnd, audioType, activity,
                     scene?.BestCamera, scene?.Highlight ?? (audioType == "quiet" ? 0.25 : 0.65),
-                    isProtectedMusic, available));
+                    isProtectedMusic, available,
+                    scene?.Category ?? "", scene?.HasPeople, scene?.QualityNote ?? ""));
                 pos = cutEnd;
             }
         }
@@ -386,14 +432,8 @@ public static class AiDirectorEngine
         var targetFrames = Math.Clamp((int)Math.Round(targetSec * fps), fps, totalFrames);
 
         int UnitOf(CandidateSegment seg) => musicUnits.FindIndex(u => u.Start <= seg.StartFrame && seg.StartFrame < u.End);
-        double PieceScore(CandidateSegment seg)
-        {
-            var bestVisual = seg.AvailableCameras.Count > 0 ? seg.AvailableCameras.Max(c => c.VisualScore) : 0.5;
-            if (decisions.TryGetValue(seg.Id, out var dec) && dec.Score is double s)
-                return 0.75 * s + 0.15 * seg.Highlight + 0.10 * bestVisual;
-            var fallbackKeep = decisions.GetValueOrDefault(seg.Id)?.Keep ?? (seg.Highlight >= 0.45);
-            return (fallbackKeep ? 0.70 : 0.25) + 0.20 * seg.Highlight + 0.10 * bestVisual;
-        }
+        double PieceScore(CandidateSegment seg) =>
+            ComputeCombinedScore(seg, decisions.GetValueOrDefault(seg.Id));
 
         var groups = candidates
             .Select((seg, idx) =>
@@ -536,11 +576,24 @@ public static class AiDirectorEngine
         return selected.SelectMany(g => g.Pieces).Select(p => p.Id).ToHashSet();
     }
 
-    private static string BuildSystemPrompt(bool allowCutting, double? targetSec, double totalSec)
+    private static double ComputeCombinedScore(CandidateSegment seg, AiSegmentDecision? dec)
+    {
+        var bestVisual = seg.AvailableCameras.Count > 0 ? seg.AvailableCameras.Max(c => c.VisualScore) : 0.5;
+        if (dec?.Score is double s)
+            return 0.75 * s + 0.15 * seg.Highlight + 0.10 * bestVisual;
+        var fallbackKeep = dec?.Keep ?? (seg.Highlight >= 0.45);
+        return (fallbackKeep ? 0.70 : 0.25) + 0.20 * seg.Highlight + 0.10 * bestVisual;
+    }
+
+    private static string BuildSystemPrompt(bool allowCutting, bool isMultiCamera, double? targetSec, double totalSec)
     {
         var cutRule = allowCutting
             ? $"Du darfst Segmente auf keep=false setzen, um die Gesamtdauer Richtung Zielzeit ({(targetSec.HasValue ? FormatDuration(targetSec.Value) : "kompakt")} von {FormatDuration(totalSec)}) zu kürzen. Bewerte jedes Segment zusätzlich mit 'score' (0.0–1.0) nach Relevanz für den Regiewunsch und Bild-/Highlight-Stärke. Segmente mit protected_music=true MÜSSEN immer keep=true bleiben!"
             : "Behalte ALLE Segmente (keep=true) und wähle für jedes Segment die inhaltlich und filmisch passendste verfügbare Kamera gemäß dem Regiewunsch.";
+
+        var faceRule = isMultiCamera
+            ? "face (0..1) misst pro Kamera, wie gut ein Gesicht frontal zu sehen ist. Bei Ansagen, Gedichten oder Reden (audio=speech) mit mehreren Kameras bevorzuge eine Kamera mit gut sichtbarem Gesicht; bei Landschafts-, Detail- oder Umgebungsaufnahmen ist face=0 ausdrücklich normal und kein Makel. "
+            : "face (0..1) zeigt nur an, ob gerade ein Gesicht frontal sichtbar ist – bei Landschaften, Architektur, Natur, Wegen oder Stimmungsbildern ist face=0 ausdrücklich völlig normal und darf nicht automatisch abgewertet werden. ";
 
         var jsonFormat = allowCutting
             ? "{\"decisions\":[{\"id\":0,\"keep\":true,\"score\":0.85,\"camera\":\"V1\",\"reason\":\"kurzer Grund max 8 Wörter\"}]}"
@@ -550,8 +603,8 @@ public static class AiDirectorEngine
             "Du bist ein erfahrener Film-Regisseur und Cutter. " +
             cutRule + " " +
             "Wähle für 'camera' AUSSCHLIESSLICH eine Spur-Kennung (z.B. V1, V2, V3) aus der Liste 'available' des jeweiligen Segments. " +
-            "Vermeide unnötige Hektik, folge dem Regiewunsch des Benutzers präzise und achte auf Bildqualität (q=0.0..1.0). " +
-            "face (0..1) misst pro Kamera, wie gut gerade ein Gesicht frontal zu sehen ist. Bei audio=speech (Gedicht, Rede, Ansage) wähle eine Kamera mit hohem face-Wert; zwischen mehreren solchen Kameras darf gewechselt werden, nie auf eine Kamera ohne Gesicht. " +
+            "Vermeide unnötige Hektik, folge dem Regiewunsch des Benutzers präzise und achte auf Bildqualität (q=0.0..1.0) sowie thematische Abwechslung über den gesamten Zeitraum. " +
+            faceRule +
             "Antworte ausschließlich als JSON-Objekt im Format: " +
             jsonFormat;
     }
@@ -593,8 +646,11 @@ public static class AiDirectorEngine
             var cams = string.Join(", ", seg.AvailableCameras.Select(c =>
                 $"{c.TrackLabel}({c.Name}, q={c.VisualScore.ToString("0.00", CultureInfo.InvariantCulture)}, face={c.FaceScore.ToString("0.0#", CultureInfo.InvariantCulture)})"));
             var bestHint = !string.IsNullOrWhiteSpace(seg.VisionBestCamera) ? $" | vision_tip={seg.VisionBestCamera}" : "";
+            var catTag = !string.IsNullOrWhiteSpace(seg.Category) ? $" | cat={seg.Category}" : "";
+            var peopleTag = seg.HasPeople.HasValue ? $" | people={(seg.HasPeople.Value ? "true" : "false")}" : "";
+            var qualTag = !string.IsNullOrWhiteSpace(seg.QualityNote) ? $" | qual={seg.QualityNote}" : "";
             var musicTag = seg.ProtectedMusic ? " | protected_music=true" : "";
-            sb.AppendLine($"id={seg.Id} | {t0:0.0}s-{t1:0.0}s | audio={seg.AudioType} | szene=\"{seg.Activity}\" | hl={seg.Highlight:0.00}{bestHint}{musicTag} | available=[{cams}]");
+            sb.AppendLine($"id={seg.Id} | {t0:0.0}s-{t1:0.0}s | audio={seg.AudioType} | szene=\"{seg.Activity}\" | hl={seg.Highlight:0.00}{catTag}{peopleTag}{qualTag}{bestHint}{musicTag} | available=[{cams}]");
         }
         return sb.ToString();
     }

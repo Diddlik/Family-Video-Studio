@@ -82,7 +82,11 @@ public static class OllamaSetupService
             };
             using var p = Process.Start(psi);
             if (p is null) return false;
-            p.WaitForExit(3000);
+            if (!p.WaitForExit(3000))
+            {
+                try { p.Kill(); } catch { }
+                return false;
+            }
             return p.ExitCode == 0;
         }
         catch
@@ -114,20 +118,19 @@ public static class OllamaSetupService
         log?.Report("Installiere Ollama über Windows winget …");
         var outTask = Task.Run(async () =>
         {
-            while (!proc.StandardOutput.EndOfStream)
+            while (await proc.StandardOutput.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
             {
-                var line = await proc.StandardOutput.ReadLineAsync(ct);
                 if (!string.IsNullOrWhiteSpace(line)) log?.Report(line.Trim());
             }
         }, ct);
         var errTask = proc.StandardError.ReadToEndAsync(ct);
 
-        await Task.WhenAll(outTask, errTask);
-        await proc.WaitForExitAsync(ct);
+        await Task.WhenAll(outTask, errTask).ConfigureAwait(false);
+        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
 
         if (proc.ExitCode != 0 && FindOllamaExecutable() is null)
         {
-            var err = (await errTask).Trim();
+            var err = (await errTask.ConfigureAwait(false)).Trim();
             throw new InvalidOperationException($"Ollama-Installation über winget fehlgeschlagen (Code {proc.ExitCode}): {err}");
         }
     }
@@ -144,10 +147,10 @@ public static class OllamaSetupService
         for (var attempt = 0; attempt < 25; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            await Task.Delay(400, ct);
+            await Task.Delay(400, ct).ConfigureAwait(false);
             try
             {
-                await client.ListModelsAsync(ct);
+                await client.ListModelsAsync(ct).ConfigureAwait(false);
                 return true;
             }
             catch

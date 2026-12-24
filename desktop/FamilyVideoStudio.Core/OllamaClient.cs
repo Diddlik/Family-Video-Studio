@@ -43,6 +43,9 @@ public interface IOllamaClient
         string model,
         IProgress<OllamaPullProgress>? progress = null,
         CancellationToken ct = default);
+
+    Task<IReadOnlyList<string>> GetCapabilitiesAsync(string model, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
 }
 
 public sealed class OllamaClient : IOllamaClient
@@ -67,10 +70,10 @@ public sealed class OllamaClient : IOllamaClient
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(4));
 
-        var response = await _http.GetAsync($"{BaseUrl}/api/tags", cts.Token);
+        var response = await _http.GetAsync($"{BaseUrl}/api/tags", cts.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cts.Token);
+        await using var stream = await response.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cts.Token).ConfigureAwait(false);
 
         var models = new List<string>();
         if (doc.RootElement.TryGetProperty("models", out var arr) && arr.ValueKind == JsonValueKind.Array)
@@ -126,15 +129,15 @@ public sealed class OllamaClient : IOllamaClient
         };
 
         using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-        using var response = await _http.PostAsync($"{BaseUrl}/api/chat", content, ct);
+        using var response = await _http.PostAsync($"{BaseUrl}/api/chat", content, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            var errBody = await response.Content.ReadAsStringAsync(ct);
+            var errBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             throw new InvalidOperationException($"Ollama-Fehler ({(int)response.StatusCode}): {errBody}");
         }
 
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
         if (doc.RootElement.TryGetProperty("message", out var msg))
         {
             var text = msg.TryGetProperty("content", out var textEl) ? textEl.GetString() : null;
@@ -153,10 +156,10 @@ public sealed class OllamaClient : IOllamaClient
         try
         {
             using var content = new StringContent(JsonSerializer.Serialize(new { model }), Encoding.UTF8, "application/json");
-            using var response = await _http.PostAsync($"{BaseUrl}/api/show", content, ct);
+            using var response = await _http.PostAsync($"{BaseUrl}/api/show", content, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) return [];
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
             if (!doc.RootElement.TryGetProperty("capabilities", out var arr) || arr.ValueKind != JsonValueKind.Array) return [];
             return arr.EnumerateArray().Select(e => e.GetString()).OfType<string>().ToList();
         }
@@ -221,14 +224,14 @@ public sealed class OllamaClient : IOllamaClient
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json"),
         };
-        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            var err = await response.Content.ReadAsStringAsync(ct);
+            var err = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             throw new InvalidOperationException($"Modell-Download fehlgeschlagen ({(int)response.StatusCode}): {err}");
         }
 
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var reader = new StreamReader(stream, Encoding.UTF8);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         long lastReportMs = -500;
@@ -238,10 +241,8 @@ public sealed class OllamaClient : IOllamaClient
         string? lastDigest = null;
         string? lastStatus = null;
 
-        while (!reader.EndOfStream)
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
         {
-            ct.ThrowIfCancellationRequested();
-            var line = await reader.ReadLineAsync(ct);
             if (string.IsNullOrWhiteSpace(line)) continue;
             using var doc = JsonDocument.Parse(line);
             var root = doc.RootElement;

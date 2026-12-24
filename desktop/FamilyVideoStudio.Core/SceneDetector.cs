@@ -24,6 +24,8 @@ public static class SceneDetector
 
         var minFrames = Math.Max(fps, (int)Math.Round(MinSceneSeconds * fps));
         var maxFrames = Math.Max(minFrames * 2, (int)Math.Round(MaxSceneSeconds * fps));
+        var isConcert = !string.Equals(project.Profile, "urlaub", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(project.Profile, "familie", StringComparison.OrdinalIgnoreCase);
 
         // Map frame -> highest-priority boundary reason.
         var boundaries = new SortedDictionary<int, string>
@@ -66,11 +68,11 @@ public static class SceneDetector
                 var lo = Math.Max(0, i - windowBins / 2);
                 var hi = Math.Min(analysis.AudioBins.Count - 1, i + windowBins / 2);
                 binStates[i] = AiSceneCatalogBuilder.ClassifyAudioType(
-                    analysis, analysis.AudioBins[lo].StartFrame, analysis.AudioBins[hi].EndFrame);
+                    analysis, analysis.AudioBins[lo].StartFrame, analysis.AudioBins[hi].EndFrame, isConcert);
             }
 
             // Unsmoothed state of every bin, to place a detected change precisely.
-            var rawStates = analysis.AudioBins.Select(b => AiSceneCatalogBuilder.ClassifyAudioType(analysis, b.StartFrame, b.EndFrame)).ToArray();
+            var rawStates = analysis.AudioBins.Select(b => AiSceneCatalogBuilder.ClassifyAudioType(analysis, b.StartFrame, b.EndFrame, isConcert)).ToArray();
             var currentState = binStates[0];
             var runState = currentState;
             var runStartIdx = 0;
@@ -85,8 +87,12 @@ public static class SceneDetector
                 }
                 if (runState != currentState && (i - runStartIdx + 1) >= minPersistBins)
                 {
-                    var split = RefineSplit(rawStates, runStartIdx, windowBins, currentState, runState);
+                    var prevState = currentState;
+                    var split = RefineSplit(rawStates, runStartIdx, windowBins, prevState, runState);
                     currentState = runState;
+                    // In non-concert single-camera footage, ignore ambient/wind/quiet jitter mid-clip.
+                    if (!isConcert && project.Recordings.Count <= 1 && prevState != "speech" && currentState != "speech")
+                        continue;
                     var transitionFrame = analysis.AudioBins[split].StartFrame;
                     AddBoundary(transitionFrame, $"Audio-Wechsel ({currentState})", minFrames);
                 }
@@ -100,9 +106,12 @@ public static class SceneDetector
 
         if (primarySamples is { Count: > 1 })
         {
+            var accumulatedDelta = 0.0;
+            var lastVisualBoundary = startFrame;
             for (var i = 1; i < primarySamples.Count; i++)
             {
                 var sample = primarySamples[i];
+                accumulatedDelta += sample.SceneDelta;
                 if (sample.SceneDelta >= VisualSceneThreshold)
                 {
                     // Local peak check so a 2-second pan doesn't emit consecutive boundaries.
@@ -111,7 +120,15 @@ public static class SceneDetector
                     if (sample.SceneDelta >= prevDelta && sample.SceneDelta >= nextDelta)
                     {
                         AddBoundary(sample.Frame, "Visueller Szenenwechsel", minFrames);
+                        accumulatedDelta = 0.0;
+                        lastVisualBoundary = sample.Frame;
                     }
+                }
+                else if (!isConcert && accumulatedDelta >= 1.15 && (sample.Frame - lastVisualBoundary) >= 5 * fps)
+                {
+                    AddBoundary(sample.Frame, "Kameraschwenk / Motivwechsel", minFrames);
+                    accumulatedDelta = 0.0;
+                    lastVisualBoundary = sample.Frame;
                 }
             }
         }
@@ -131,7 +148,7 @@ public static class SceneDetector
             {
                 scenes.Add(new DetectedScene(
                     segStart, segEnd,
-                    AiSceneCatalogBuilder.ClassifyAudioType(analysis, segStart, segEnd),
+                    AiSceneCatalogBuilder.ClassifyAudioType(analysis, segStart, segEnd, isConcert),
                     reason));
             }
             else
@@ -144,7 +161,7 @@ public static class SceneDetector
                     var f1 = c == chunks - 1 ? segEnd : segStart + (c + 1) * chunkLen;
                     scenes.Add(new DetectedScene(
                         f0, f1,
-                        AiSceneCatalogBuilder.ClassifyAudioType(analysis, f0, f1),
+                        AiSceneCatalogBuilder.ClassifyAudioType(analysis, f0, f1, isConcert),
                         c == 0 ? reason : "Abschnitt"));
                 }
             }
@@ -201,7 +218,7 @@ public static class SceneDetector
                 var merged = new DetectedScene(
                     scenes[leftIdx].StartFrame,
                     scenes[rightIdx].EndFrame,
-                    AiSceneCatalogBuilder.ClassifyAudioType(analysis, scenes[leftIdx].StartFrame, scenes[rightIdx].EndFrame),
+                    AiSceneCatalogBuilder.ClassifyAudioType(analysis, scenes[leftIdx].StartFrame, scenes[rightIdx].EndFrame, isConcert),
                     scenes[leftIdx].BoundaryReason);
                 scenes[leftIdx] = merged;
                 scenes.RemoveAt(rightIdx);

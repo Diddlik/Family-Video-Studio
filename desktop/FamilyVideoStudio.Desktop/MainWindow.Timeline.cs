@@ -79,8 +79,11 @@ public partial class MainWindow
             Timeline.Zoom *= factor;
     }
 
-    private void OnFollowPlayheadChanged(object? sender, RoutedEventArgs e) =>
+    private void OnFollowPlayheadChanged(object? sender, RoutedEventArgs e)
+    {
         Timeline.FollowPlayhead = FollowPlayheadCheck.IsChecked == true;
+        PersistProjectEditSettings();
+    }
 
     /// <summary>+ and − zoom around the playhead.</summary>
     private bool HandleTimelineZoomKey(KeyEventArgs e)
@@ -154,7 +157,7 @@ public partial class MainWindow
         }
 
         var wanted = new List<(string Path, int Stream)>();
-        foreach (var segment in draft.Audio)
+        foreach (var segment in ConcertDraftEngine.BuildMasterAudio(sync))
         {
             if (segment.Recording is null || segment.SourceIndex is not { } source || segment.StreamIndex is not { } stream
                 || !sync.Recordings.TryGetValue(segment.Recording, out var sources) || source < 0 || source >= sources.Count)

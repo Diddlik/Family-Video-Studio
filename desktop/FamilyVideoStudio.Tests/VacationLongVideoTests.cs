@@ -209,7 +209,7 @@ public sealed class VacationLongVideoTests : IDisposable
 
         var cappedAt40 = SceneDetector.DetectScenes(project, analysis, maxScenes: 40);
         Assert.True(cappedAt40.Count <= 40);
-        Assert.Equal(160, AiSceneCatalogBuilder.MaxVisionScenes);
+        Assert.Equal(320, AiSceneCatalogBuilder.MaxVisionScenes);
     }
 
     private static (ProjectDocument Project, MediaSignalAnalysis Analysis) BuildOneHourVacationProject()

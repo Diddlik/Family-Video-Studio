@@ -58,6 +58,8 @@ public partial class MainWindow
         var segments = _activeEdl.Segments.Select(s => (s.OutputStartSec, s.OriginalStartFrame, s.OriginalEndFrame)).ToList();
         var events = draft.Titles is { Count: > 0 } titles ? TitleRenderer.Events(titles, segments, sync.Fps) : [];
         var ass = TitleRenderer.BuildAss(events) ?? TitleRenderer.BuildAss([new TitleEvent(new TitleSpan { Text = " " }, 0, 0, 0, 0, 0)])!;
+        if (!_skipCuts)
+            ass += TitleRenderer.BuildOriginalStatusAssEvents(draft, sync);
         var path = Path.Combine(_edlDir, $"{_project.Id}_titles.ass");
         File.WriteAllText(path, ass, new UTF8Encoding(false));
         return path;

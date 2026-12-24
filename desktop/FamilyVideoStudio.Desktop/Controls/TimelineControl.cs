@@ -148,6 +148,26 @@ public sealed class TimelineControl : Control
     private readonly PlayheadOverlay _playheadLayer;
 
     private bool _videoSorted, _audioSorted, _cutsSorted, _sectionsSorted;
+    private List<MediaSpan> _uncutVideo = [];
+    private bool _uncutVideoSorted;
+    private List<MediaSpan> _uncutAudio = [];
+    private bool _uncutAudioSorted;
+    private bool _showOriginal;
+
+    /// <summary>When true, displays the full uncut original clips/waveform and subtle cut markers.</summary>
+    public bool ShowOriginal
+    {
+        get => _showOriginal;
+        set
+        {
+            if (_showOriginal == value) return;
+            _showOriginal = value;
+            InvalidateTracks();
+        }
+    }
+
+    private static readonly IBrush CutOriginalFillBrush = new ImmutableSolidColorBrush(Color.FromArgb(20, 218, 66, 66));
+    private static readonly IPen CutOriginalBorderPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(110, 218, 66, 66)), 1);
     private readonly Dictionary<string, int> _recordingIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> _uncertainText = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<FrameSpan>> _uncertainSpans = new(StringComparer.Ordinal);
@@ -163,10 +183,11 @@ public sealed class TimelineControl : Control
 
     private readonly Dictionary<TextKey, FormattedText> _textCache = new();
 
-    private enum DragMode { None, Scrub, TrimStart, TrimEnd, Select, RollClipBoundary, TitleMove, TitleStart, TitleEnd, SceneEdge }
+    private enum DragMode { None, Scrub, TrimStart, TrimEnd, Select, RollClipBoundary, TitleMove, TitleStart, TitleEnd, SceneEdge, CutStart, CutEnd }
     private DragMode _dragMode = DragMode.None;
     private int _dragAnchorFrame;
     private int _dragPreviewFrame;
+    private int _dragCutIndex = -1;
     private double _pointerDownX;
     private IReadOnlyList<SnapTarget> _snapTargets = [];
     private SnapTarget? _activeSnap;
@@ -174,7 +195,7 @@ public sealed class TimelineControl : Control
     private int _rollingLeftIndex = -1;
     private (int MinFrame, int MaxFrame) _rollingLimits;
 
-    private enum HoverPart { None, TrimStart, TrimEnd, Seam, Cut, RestoreButton, Section, Header, Title, TitleStart, TitleEnd, Scene, SceneEdge }
+    private enum HoverPart { None, TrimStart, TrimEnd, Seam, Cut, RestoreButton, Section, Header, Title, TitleStart, TitleEnd, Scene, SceneEdge, CutStartEdge, CutEndEdge }
 
     private double _titleTop;
     private string? _titleDragId;
@@ -203,6 +224,8 @@ public sealed class TimelineControl : Control
     public event Action<MediaSpan, MediaSpan, int>? RollingEditPreview;
     public event Action<int, int>? RollingEditCommitted;
     public event Action? RollingEditEnded;
+    /// <summary>A cut start/end edge was dragged: cutIndex, isStartEdge, newFrame.</summary>
+    public event Action<int, bool, int>? CutEdgeMoved;
     /// <summary>Double click on the empty title track: create a title at this frame.</summary>
     public event Action<int>? TitleCreateRequested;
     /// <summary>A title was clicked (or null: the selection was cleared).</summary>
@@ -293,6 +316,10 @@ public sealed class TimelineControl : Control
             _audioSorted = TimelineCulling.IsSortedAndDisjoint(draft.Audio, c => c.StartFrame, c => c.EndFrame);
             _cutsSorted = TimelineCulling.IsSortedAndDisjoint(draft.Cuts, c => c.StartFrame, c => c.EndFrame);
             _sectionsSorted = TimelineCulling.IsSortedAndDisjoint(draft.Sections, c => c.StartFrame, c => c.EndFrame);
+            _uncutVideo = ConcertDraftEngine.UncutVideo(project);
+            _uncutVideoSorted = TimelineCulling.IsSortedAndDisjoint(_uncutVideo, c => c.StartFrame, c => c.EndFrame);
+            _uncutAudio = ConcertDraftEngine.BuildMasterAudio(sync);
+            _uncutAudioSorted = TimelineCulling.IsSortedAndDisjoint(_uncutAudio, c => c.StartFrame, c => c.EndFrame);
 
             var inFrame = ConcertDraftEngine.LeadingCutEnd(draft, sync);
             if (_playheadFrame < sync.StartFrame || _playheadFrame >= sync.EndFrame)
@@ -309,6 +336,8 @@ public sealed class TimelineControl : Control
         {
             _selectionStart = null;
             _selectionEnd = null;
+            _uncutVideo = [];
+            _uncutAudio = [];
         }
         UpdateToolTip(null);
         InvalidateMeasure();
@@ -327,6 +356,8 @@ public sealed class TimelineControl : Control
         {
             _selectionStart = null;
             _selectionEnd = null;
+            _uncutVideo = [];
+            _uncutAudio = [];
         }
         SelectionChanged?.Invoke(_selectionStart, _selectionEnd);
         InvalidateTracks();
@@ -514,14 +545,19 @@ public sealed class TimelineControl : Control
         var y = RulerHeight + RowGap;
         _tracksTop = y;
 
+        var displayVideo = _showOriginal ? _uncutVideo : draft.Video;
+        var displayVideoSorted = _showOriginal ? _uncutVideoSorted : _videoSorted;
+        var displayAudio = _showOriginal ? _uncutAudio : draft.Audio;
+        var displayAudioSorted = _showOriginal ? _uncutAudioSorted : _audioSorted;
+
         // 2. Program output track (PGM)
-        DrawTrackHeader(ctx, y, ProgramRowHeight, "PGM", "Aktiver Schnitt", AccentProgramBrush);
+        DrawTrackHeader(ctx, y, ProgramRowHeight, "PGM", _showOriginal ? "Original (ungeschnitten)" : "Aktiver Schnitt", AccentProgramBrush);
         ctx.FillRectangle(ProgramRowBrush, new Rect(HeaderWidth, y, totalW - HeaderWidth, ProgramRowHeight));
-        var (vFirst, vEnd) = VisibleIndices(draft.Video, _videoSorted, c => c.StartFrame, c => c.EndFrame);
+        var (vFirst, vEnd) = VisibleIndices(displayVideo, displayVideoSorted, c => c.StartFrame, c => c.EndFrame);
         for (var i = vFirst; i < vEnd; i++)
         {
-            var clip = draft.Video[i];
-            var (sFrame, eFrame) = EffectiveClipSpan(draft, i);
+            var clip = displayVideo[i];
+            var (sFrame, eFrame) = _showOriginal ? (clip.StartFrame, clip.EndFrame) : EffectiveClipSpan(draft, i);
             if (SpanRect(sFrame, eFrame, y + 2, ProgramRowHeight - 4) is not { } rect) continue;
             var style = StyleFor(clip.Recording);
             DrawClip(ctx, style?.Solid ?? GapClipBrush, ClipBorderPen, rect);
@@ -534,8 +570,9 @@ public sealed class TimelineControl : Control
         // Transitions: where the pictures blend (white: project rule, amber: exception for this cut point).
         foreach (var t in _transitions)
         {
-            var brush = t.Exception ? TransitionExceptionBrush : TransitionBrush;
             var b = t.Boundary;
+            if (_showOriginal && b.Kind != BoundaryKind.CameraChange) continue;
+            var brush = t.Exception ? TransitionExceptionBrush : TransitionBrush;
             if (b.Kind == BoundaryKind.CameraChange)
                 DrawTransition(ctx, b.Frame - t.Half, b.Frame + t.Half, y, brush);
             else
@@ -599,9 +636,9 @@ public sealed class TimelineControl : Control
             // Active (on-air) clips of this camera, including the live rolling-edit preview.
             for (var cIdx = vFirst; cIdx < vEnd; cIdx++)
             {
-                var clip = draft.Video[cIdx];
+                var clip = displayVideo[cIdx];
                 if (clip.Recording != rec.Id) continue;
-                var (sFrame, eFrame) = EffectiveClipSpan(draft, cIdx);
+                var (sFrame, eFrame) = _showOriginal ? (clip.StartFrame, clip.EndFrame) : EffectiveClipSpan(draft, cIdx);
                 if (SpanRect(sFrame, eFrame, y + 3, VideoRowHeight - 6, 0.8) is not { } aRect) continue;
                 DrawClip(ctx, thumbStep is null ? style.Solid : style.ActiveTint, ActiveClipPen, aRect);
                 if (aRect.Width > 44 && thumbStep is null)
@@ -618,14 +655,14 @@ public sealed class TimelineControl : Control
         var masterName = sync.Master is not null ? RecordingName(sync.Master) ?? "Master-Ton" : "Master-Ton";
         DrawTrackHeader(ctx, y, AudioRowHeight, "A1", _waveformLoading ? $"Ton · {masterName} (Wellenform lädt …)" : $"Ton · {masterName}", AccentAudioBrush);
         ctx.FillRectangle(AudioRowBrush, new Rect(HeaderWidth, y, totalW - HeaderWidth, AudioRowHeight));
-        var (aFirst, aEnd) = VisibleIndices(draft.Audio, _audioSorted, c => c.StartFrame, c => c.EndFrame);
+        var (aFirst, aEnd) = VisibleIndices(displayAudio, displayAudioSorted, c => c.StartFrame, c => c.EndFrame);
         for (var i = aFirst; i < aEnd; i++)
         {
-            var seg = draft.Audio[i];
+            var seg = displayAudio[i];
             if (SpanRect(seg.StartFrame, seg.EndFrame, y + 2, AudioRowHeight - 4) is not { } aRect) continue;
             DrawClip(ctx, seg.Recording is not null ? AudioClipBrush : AudioMissingBrush, ClipBorderPen, aRect);
         }
-        DrawWaveform(ctx, sync, draft, y);
+        DrawWaveform(ctx, sync, displayAudio, displayAudioSorted, y);
         _tracksBottom = y + AudioRowHeight;
         var allTracksHeight = _tracksBottom - _tracksTop;
         y = _tracksBottom + RowGap;
@@ -657,13 +694,24 @@ public sealed class TimelineControl : Control
         DrawTitleRow(ctx, draft, _sectionTop + SectionBarHeight + RowGap, totalW);
         DrawSceneRow(ctx, _titleTop + TitleRowHeight + RowGap, totalW);
 
-        // 7. Hovered or dragged clip seam
+        // 7. Hovered or dragged clip seam or cut edge
         var activeSeamIdx = _dragMode == DragMode.RollClipBoundary ? _rollingLeftIndex : (_hoverPart == HoverPart.Seam ? _hoverIndex : -1);
         if (activeSeamIdx >= 0 && activeSeamIdx + 1 < draft.Video.Count)
         {
             var seamFrame = _dragMode == DragMode.RollClipBoundary ? _dragPreviewFrame : draft.Video[activeSeamIdx].EndFrame;
             var sx = X(seamFrame);
             ctx.DrawLine(_dragMode == DragMode.RollClipBoundary ? SeamDragPen : SeamHoverPen, new Point(sx, _tracksTop), new Point(sx, _tracksBottom));
+        }
+        if (_dragMode is DragMode.CutStart or DragMode.CutEnd && _dragCutIndex >= 0 && _dragCutIndex < draft.Cuts.Count)
+        {
+            var ex = X(_dragPreviewFrame);
+            ctx.DrawLine(SeamDragPen, new Point(ex, _tracksTop), new Point(ex, _tracksBottom));
+        }
+        else if (_hoverPart is HoverPart.CutStartEdge or HoverPart.CutEndEdge && _hoverIndex >= 0 && _hoverIndex < draft.Cuts.Count)
+        {
+            var edgeFrame = _hoverPart == HoverPart.CutStartEdge ? draft.Cuts[_hoverIndex].StartFrame : draft.Cuts[_hoverIndex].EndFrame;
+            var ex = X(edgeFrame);
+            ctx.DrawLine(SeamHoverPen, new Point(ex, _tracksTop), new Point(ex, _tracksBottom));
         }
 
         // 8. Drag ghost for start/end trim
@@ -761,7 +809,7 @@ public sealed class TimelineControl : Control
             var (start, end) = TitleSpanOf(t);
             if (SpanRect(start, end, y + 2, TitleRowHeight - 4, 2) is not { } rect) continue;
             // A title wholly inside a removed range is kept but not shown in the film.
-            var hidden = draft.Cuts.Any(c => c.StartFrame <= start && end <= c.EndFrame);
+            var hidden = !_showOriginal && draft.Cuts.Any(c => c.StartFrame <= start && end <= c.EndFrame);
             DrawClip(ctx, hidden ? TitleHiddenBrush : TitleClipBrush, t.Id == SelectedTitleId ? TitleSelectedPen : ClipBorderPen, rect);
             if (rect.Width > 24)
             {
@@ -790,6 +838,7 @@ public sealed class TimelineControl : Control
         SceneSpan.Music => Solid("#2F5E9E"),
         SceneSpan.Speech => Solid("#2E7D4F"),
         SceneSpan.Applause => Solid("#9A6A12"),
+        SceneSpan.Ambient => Solid("#4F6D7A"),
         _ => Solid("#4A5361"),
     };
 
@@ -942,12 +991,12 @@ public sealed class TimelineControl : Control
         return cache;
     }
 
-    private void DrawWaveform(DrawingContext ctx, SyncReport sync, DraftDocument draft, double rowTop)
+    private void DrawWaveform(DrawingContext ctx, SyncReport sync, IReadOnlyList<MediaSpan> audio, bool sorted, double rowTop)
     {
-        if (_waveformLookup is null || !_audioSorted) return;
+        if (_waveformLookup is null || !sorted) return;
         var columns = (int)Math.Ceiling(_view.WidthPx / WaveColumnWidth);
         if (_waveColumns.Length != columns) _waveColumns = new float[columns];
-        TimelineWaveform.FillColumns(_waveColumns, _view, WaveColumnWidth, draft.Audio, sync, _waveformLookup);
+        TimelineWaveform.FillColumns(_waveColumns, _view, WaveColumnWidth, audio, sync, _waveformLookup);
         var mid = rowTop + AudioRowHeight / 2;
         var half = AudioRowHeight / 2 - 4;
         var geometry = new StreamGeometry();
@@ -974,14 +1023,22 @@ public sealed class TimelineControl : Control
         if (SpanRect(cut.StartFrame, cut.EndFrame, _tracksTop, allTracksHeight, 0) is not { } rect) return;
         if (rect.Width < 2) rect = new Rect(rect.X, rect.Y, 2, rect.Height);
         var hovered = (_hoverPart is HoverPart.Cut or HoverPart.RestoreButton) && _hoverIndex == index;
-        ctx.FillRectangle(CutFillBrush, rect);
-        using (ctx.PushClip(rect))
+        if (_showOriginal)
         {
-            for (var sx = rect.X - allTracksHeight; sx < rect.Right; sx += 14)
-                ctx.DrawLine(CutStripePen, new Point(sx, _tracksBottom), new Point(sx + allTracksHeight, _tracksTop));
+            ctx.FillRectangle(CutOriginalFillBrush, rect);
+            ctx.DrawRectangle(null, hovered ? CutHoverPen : CutOriginalBorderPen, rect);
         }
-        if (hovered)
-            ctx.DrawRectangle(null, CutHoverPen, rect);
+        else
+        {
+            ctx.FillRectangle(CutFillBrush, rect);
+            using (ctx.PushClip(rect))
+            {
+                for (var sx = rect.X - allTracksHeight; sx < rect.Right; sx += 14)
+                    ctx.DrawLine(CutStripePen, new Point(sx, _tracksBottom), new Point(sx + allTracksHeight, _tracksTop));
+            }
+            if (hovered)
+                ctx.DrawRectangle(null, CutHoverPen, rect);
+        }
 
         if (hovered && rect.Width >= 30)
         {
@@ -996,7 +1053,7 @@ public sealed class TimelineControl : Control
             ctx.DrawText(label, new Point(bx + 7, by + 3));
             _restoreButtonRect = button;
         }
-        else if (rect.Width > 54)
+        else if (!_showOriginal && rect.Width > 54)
         {
             var badge = Text("Entfernt", 10.5, TextCutBrush, FontWeight.SemiBold);
             var bx = rect.X + (rect.Width - badge.Width) / 2;
@@ -1052,6 +1109,21 @@ public sealed class TimelineControl : Control
     {
         var x = X(outFrame);
         return InTracks(pos) && pos.X >= x - HandleWidth - HandleHitSlack && pos.X <= x + HandleHitSlack;
+    }
+
+    private (bool IsStart, int CutIndex)? FindCutEdgeAt(Point pos, DraftDocument draft, SyncReport sync)
+    {
+        if (!InTracks(pos)) return null;
+        var (first, end) = VisibleIndices(draft.Cuts, _cutsSorted, c => c.StartFrame, c => c.EndFrame);
+        for (var i = first; i < end; i++)
+        {
+            var cut = draft.Cuts[i];
+            if (cut.StartFrame > sync.StartFrame && Math.Abs(pos.X - X(cut.StartFrame)) <= BoundaryHitHalfWidth)
+                return (true, i);
+            if (cut.EndFrame < sync.EndFrame && Math.Abs(pos.X - X(cut.EndFrame)) <= BoundaryHitHalfWidth)
+                return (false, i);
+        }
+        return null;
     }
 
     private int FindCutBoundaryAt(Point pos, DraftDocument draft)
@@ -1113,6 +1185,8 @@ public sealed class TimelineControl : Control
         if (OnStartHandle(pos, ConcertDraftEngine.LeadingCutEnd(draft, sync))) return (HoverPart.TrimStart, -1);
         if (OnEndHandle(pos, ConcertDraftEngine.TrailingCutStart(draft, sync))) return (HoverPart.TrimEnd, -1);
         if (FindCutBoundaryAt(pos, draft) is var seam and >= 0) return (HoverPart.Seam, seam);
+        if (FindCutEdgeAt(pos, draft, sync) is { } cutEdge)
+            return (cutEdge.IsStart ? HoverPart.CutStartEdge : HoverPart.CutEndEdge, cutEdge.CutIndex);
         var frame = _view.XToFrame(pos.X - HeaderWidth);
         if (InTracks(pos) && FindCutAt(frame, draft) is var cut and >= 0) return (HoverPart.Cut, cut);
         if (pos.Y >= _sectionTop && pos.Y <= _sectionTop + SectionBarHeight && FindSectionAt(frame, draft) is var sec and >= 0)
@@ -1142,6 +1216,10 @@ public sealed class TimelineControl : Control
                 var cut = draft.Cuts[index];
                 return $"Entfernt: {TimeFormat.Timecode(cut.StartFrame, fps)} – {TimeFormat.Timecode(cut.EndFrame, fps)} "
                     + $"({TimeFormat.Seconds(cut.EndFrame - cut.StartFrame, fps)} s). Wiederherstellen über die Schaltfläche oder per Rechtsklick.";
+            case HoverPart.CutStartEdge or HoverPart.CutEndEdge when index >= 0 && index < draft.Cuts.Count:
+                var ec = draft.Cuts[index];
+                var edgeLbl = part == HoverPart.CutStartEdge ? "Beginn" : "Ende";
+                return $"Schnittkante ziehen: {edgeLbl} des entfernten Bereichs ({TimeFormat.Timecode(ec.StartFrame, fps)} – {TimeFormat.Timecode(ec.EndFrame, fps)}) verschieben. Alt: ohne Einrasten.";
             case HoverPart.Title or HoverPart.TitleStart or HoverPart.TitleEnd when draft.Titles is { } ts && index >= 0 && index < ts.Count:
                 return $"Titel „{ts[index].Text.Split('\n')[0]}“: {TimeFormat.Timecode(ts[index].StartFrame, fps)} – {TimeFormat.Timecode(ts[index].EndFrame, fps)}. "
                     + "Ziehen verschiebt, die Ränder ändern die Dauer, Entf löscht.";
@@ -1334,6 +1412,16 @@ public sealed class TimelineControl : Control
                 InvalidateTracks();
             }
         }
+        else if (FindCutEdgeAt(pos, draft, sync) is { } cutEdge
+            && ConcertDraftEngine.GetCutEdgeLimits(_project!, cutEdge.CutIndex, cutEdge.IsStart) is { } edgeLimits)
+        {
+            _dragMode = cutEdge.IsStart ? DragMode.CutStart : DragMode.CutEnd;
+            _dragCutIndex = cutEdge.CutIndex;
+            _rollingLimits = edgeLimits;
+            _dragPreviewFrame = cutEdge.IsStart ? draft.Cuts[cutEdge.CutIndex].StartFrame : draft.Cuts[cutEdge.CutIndex].EndFrame;
+            BeginSnapping(draft, excludeFrame: _dragPreviewFrame);
+            InvalidateTracks();
+        }
         else
         {
             _dragMode = DragMode.Select;
@@ -1361,7 +1449,7 @@ public sealed class TimelineControl : Control
             var (part, index) = HitTest(pos, sync, draft);
             Cursor = part switch
             {
-                HoverPart.TrimStart or HoverPart.TrimEnd or HoverPart.Seam or HoverPart.TitleStart or HoverPart.TitleEnd or HoverPart.SceneEdge => new Cursor(StandardCursorType.SizeWestEast),
+                HoverPart.TrimStart or HoverPart.TrimEnd or HoverPart.Seam or HoverPart.CutStartEdge or HoverPart.CutEndEdge or HoverPart.TitleStart or HoverPart.TitleEnd or HoverPart.SceneEdge => new Cursor(StandardCursorType.SizeWestEast),
                 HoverPart.Title => new Cursor(StandardCursorType.SizeAll),
                 HoverPart.RestoreButton => new Cursor(StandardCursorType.Hand),
                 _ => Cursor.Default,
@@ -1414,6 +1502,18 @@ public sealed class TimelineControl : Control
                 _playheadLayer.InvalidateVisual();
             }
             InvalidateTracks();
+        }
+        else if (_dragMode is DragMode.CutStart or DragMode.CutEnd && _dragCutIndex >= 0)
+        {
+            var clamped = Math.Clamp(SnapFrame(raw, e.KeyModifiers), _rollingLimits.MinFrame, _rollingLimits.MaxFrame);
+            if (clamped != _dragPreviewFrame)
+            {
+                _dragPreviewFrame = clamped;
+                _playheadFrame = Math.Clamp(clamped, sync.StartFrame, sync.EndFrame - 1);
+                SeekRequested?.Invoke(_playheadFrame);
+                _playheadLayer.InvalidateVisual();
+                InvalidateTracks();
+            }
         }
         else if (_dragMode == DragMode.SceneEdge && _sceneDragIndex > 0 && _sceneDragIndex < _scenes.Count)
         {
@@ -1521,6 +1621,18 @@ public sealed class TimelineControl : Control
             RollingEditEnded?.Invoke();
             if (rollIdx >= 0 && rollIdx + 1 < draft.Video.Count && _dragPreviewFrame != draft.Video[rollIdx].EndFrame)
                 RollingEditCommitted?.Invoke(rollIdx, _dragPreviewFrame);
+        }
+        else if (mode is DragMode.CutStart or DragMode.CutEnd)
+        {
+            var cutIdx = _dragCutIndex;
+            _dragCutIndex = -1;
+            var isStart = mode == DragMode.CutStart;
+            if (cutIdx >= 0 && cutIdx < draft.Cuts.Count)
+            {
+                var orig = isStart ? draft.Cuts[cutIdx].StartFrame : draft.Cuts[cutIdx].EndFrame;
+                if (_dragPreviewFrame != orig)
+                    CutEdgeMoved?.Invoke(cutIdx, isStart, _dragPreviewFrame);
+            }
         }
         else if (mode == DragMode.Select && Math.Abs(pos.X - _pointerDownX) < 5)
         {

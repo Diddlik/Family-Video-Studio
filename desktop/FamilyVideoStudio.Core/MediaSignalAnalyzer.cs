@@ -302,6 +302,8 @@ public static class MediaSignalAnalyzer
 
         var rate = src.Rate > 0 ? src.Rate : 1.0;
         byte[]? previous = null;
+        byte[]? anchor = null;
+        var samplesSinceAnchor = 0;
         var rawSharpness = new double[count];
         var stabilities = new double[count];
         var exposures = new double[count];
@@ -322,10 +324,27 @@ public static class MediaSignalAnalyzer
             rawSharpness[i] = ComputeSharpness(current, ThumbWidth, ThumbHeight);
             exposures[i] = ComputeExposureScore(current);
             stabilities[i] = previous is null ? 0.85 : ComputeStability(previous, current);
-            sceneDeltas[i] = previous is null ? 0.0 : ComputeSceneDelta(previous, current);
+            var stepDelta = previous is null ? 0.0 : ComputeSceneDelta(previous, current);
+            if (anchor is not null && samplesSinceAnchor >= 3)
+            {
+                var driftDelta = ComputeSceneDelta(anchor, current);
+                if (driftDelta >= 0.45 && driftDelta > stepDelta)
+                    stepDelta = driftDelta;
+            }
+            sceneDeltas[i] = stepDelta;
 
             previous ??= new byte[frameSize];
             current.CopyTo(previous);
+            if (anchor is null || stepDelta >= 0.36)
+            {
+                anchor ??= new byte[frameSize];
+                current.CopyTo(anchor);
+                samplesSinceAnchor = 0;
+            }
+            else
+            {
+                samplesSinceAnchor++;
+            }
         }
 
         var sortedSharp = rawSharpness.OrderBy(v => v).ToArray();
@@ -403,27 +422,41 @@ public static class MediaSignalAnalyzer
         var len = Math.Min(prev.Length, curr.Length);
         if (len == 0) return 0.0;
 
-        Span<int> histA = stackalloc int[16];
-        Span<int> histB = stackalloc int[16];
-        long pixelDiff = 0;
+        // First compute global mean brightness so exposure/backlight shifts do not cause false cuts.
+        long sumA = 0, sumB = 0;
         var count = 0;
         for (var i = 0; i < len; i += 2)
         {
-            var a = prev[i];
-            var b = curr[i];
-            histA[a >> 4]++;
-            histB[b >> 4]++;
-            pixelDiff += Math.Abs(a - b);
+            sumA += prev[i];
+            sumB += curr[i];
             count++;
         }
         if (count == 0) return 0.0;
+        var meanA = sumA / (double)count;
+        var meanB = sumB / (double)count;
+        var rawShift = meanB - meanA;
+        // Compensate moderate exposure/backlight shifts (e.g. clouds, sun), but keep extreme black<->white fades/cuts.
+        var shift = Math.Abs(rawShift) <= 80.0 ? rawShift : 0.0;
+
+        Span<int> histA = stackalloc int[16];
+        Span<int> histB = stackalloc int[16];
+        double pixelDiff = 0;
+        for (var i = 0; i < len; i += 2)
+        {
+            var a = prev[i];
+            var bNorm = Math.Clamp(curr[i] - shift, 0.0, 255.0);
+            var bInt = (int)Math.Round(bNorm);
+            histA[a >> 4]++;
+            histB[bInt >> 4]++;
+            pixelDiff += Math.Abs(a - bNorm);
+        }
 
         // L1 histogram distance (0..2 -> normalized to 0..1) + normalized mean pixel diff.
         long histDiff = 0;
         for (var bin = 0; bin < 16; bin++)
             histDiff += Math.Abs(histA[bin] - histB[bin]);
         var histScore = Math.Clamp(histDiff / (2.0 * count), 0.0, 1.0);
-        var madScore = Math.Clamp((pixelDiff / (double)count) / 64.0, 0.0, 1.0);
+        var madScore = Math.Clamp((pixelDiff / count) / 64.0, 0.0, 1.0);
         return Math.Clamp(0.60 * histScore + 0.40 * madScore, 0.0, 1.0);
     }
 

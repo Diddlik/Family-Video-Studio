@@ -191,6 +191,91 @@ public sealed class ConcertCoreTests : IDisposable
     }
 
     [Fact]
+    public void MpvEdlBuilder_OriginalModeIncludesCutRegionsInSequentialVacationProject()
+    {
+        var clip1 = TestSources.Placeholder("Urlaub1.mp4");
+        var clip2 = TestSources.Placeholder("Urlaub2.mp4");
+        var id1 = SourceIdentity.TryRead(clip1);
+        var id2 = SourceIdentity.TryRead(clip2);
+        const string recId = "cam_urlaub";
+        const int fps = 25;
+
+        var project = new ProjectDocument
+        {
+            Id = "urlaub_test",
+            Name = "Urlaub Test",
+            Profile = "urlaub",
+            Master = recId,
+            Recordings = [new RecordingEntry { Id = recId, Name = "Handy", Sources = [clip1, clip2] }],
+            Synchronization = new SyncReport
+            {
+                Master = recId,
+                Fps = fps,
+                StartFrame = 0,
+                EndFrame = 250,
+                DurationFrames = 250,
+                MasterTimelineComplete = true,
+                Recordings =
+                {
+                    [recId] =
+                    [
+                        new SyncSourceReport
+                        {
+                            SourceIndex = 0, Path = clip1, Status = "reference", Duration = 4.0, OffsetSeconds = 0.0, Rate = 1.0,
+                            Identity = id1,
+                            Video = new TrackCoverage { StreamIndex = 0, StartFrame = 0, EndFrame = 100 },
+                            Audio = new TrackCoverage { StreamIndex = 1, StartFrame = 0, EndFrame = 100 },
+                        },
+                        new SyncSourceReport
+                        {
+                            SourceIndex = 1, Path = clip2, Status = "reference", Duration = 6.0, OffsetSeconds = 4.0, Rate = 1.0,
+                            Identity = id2,
+                            Video = new TrackCoverage { StreamIndex = 0, StartFrame = 100, EndFrame = 250 },
+                            Audio = new TrackCoverage { StreamIndex = 1, StartFrame = 100, EndFrame = 250 },
+                        },
+                    ],
+                },
+                MasterAudio = new MasterAudioReport
+                {
+                    Segments =
+                    [
+                        new MasterAudioSegment { StartFrame = 0, EndFrame = 100, Recording = recId, SourceIndex = 0, StreamIndex = 1, Kind = "reference" },
+                        new MasterAudioSegment { StartFrame = 100, EndFrame = 250, Recording = recId, SourceIndex = 1, StreamIndex = 1, Kind = "reference" },
+                    ],
+                },
+            },
+        };
+        var direction = new DirectionSpec { ShotFrames = 50, Preferred = [recId] };
+        project.Draft = new DraftDocument
+        {
+            SyncDigest = ConcertDraftEngine.ComputeSyncDigest(project.Synchronization),
+            Direction = direction,
+            Sections = [new SectionSpan { StartFrame = 0, EndFrame = 250, Kind = "protected" }],
+            Cuts = [],
+            Video = ConcertDraftEngine.PlanVideo(project, direction),
+            Audio = ConcertDraftEngine.BuildMasterAudio(project.Synchronization),
+        };
+        project.Draft.Digest = ConcertDraftEngine.ComputeDraftDigest(project.Draft);
+        ConcertDraftEngine.ApplyCut(project, 60, 140, "break");
+
+        var cutEdl = MpvEdlBuilder.Build(project, skipCuts: true);
+        var uncutEdl = MpvEdlBuilder.Build(project, skipCuts: false);
+
+        Assert.True(cutEdl.TotalDurationSeconds < uncutEdl.TotalDurationSeconds);
+        Assert.Equal(10.0, uncutEdl.TotalDurationSeconds, precision: 3);
+
+        // Frame 100 lies inside the cut [60, 140). In Original mode it maps to 4.0 s and round-trips to frame 100.
+        var uncutTime = MpvEdlBuilder.MapOriginalFrameToOutputTime(uncutEdl.Segments, 100, fps);
+        Assert.Equal(4.0, uncutTime, precision: 3);
+        Assert.Equal(100, MpvEdlBuilder.MapOutputTimeToOriginal(uncutEdl.Segments, uncutTime, fps).OriginalFrame);
+        Assert.Equal(recId, MpvEdlBuilder.MapOutputTimeToOriginal(uncutEdl.Segments, uncutTime, fps).RecordingId);
+
+        // In cut mode frame 100 is skipped to the first kept frame after the cut (140).
+        var cutTime = MpvEdlBuilder.MapOriginalFrameToOutputTime(cutEdl.Segments, 100, fps);
+        Assert.Equal(140, MpvEdlBuilder.MapOutputTimeToOriginal(cutEdl.Segments, cutTime, fps).OriginalFrame);
+    }
+
+    [Fact]
     public void ReplaceClipAtFrame_SwitchesActiveCameraTrackAndPreservesMasterAudio()
     {
         var project = SampleProject(TestSources.Placeholder("Core-Bühne.mov"), TestSources.Placeholder("Core-Seite.mov"));
@@ -689,6 +774,122 @@ public sealed class ConcertCoreTests : IDisposable
         Assert.Contains("50 %", updates[1].FormatText());
         Assert.Contains("GB", updates[1].FormatText());
         Assert.Equal(100.0, updates[2].Percent);
+    }
+
+    [Fact]
+    public async Task OllamaClient_PullModelAsync_NeverPerformsSynchronousStreamReads()
+    {
+        var chunks = new[]
+        {
+            "{\"status\":\"pulling manifest\"}\n",
+            "{\"status\":\"pulling layer\",\"completed\":1073741824,\"total\":2147483648}\n",
+            "{\"status\":\"success\"}\n",
+        };
+        using var stream = new AsyncOnlyStream(chunks, stallAtEnd: false);
+        using var handler = new StubHttpHandler(req =>
+        {
+            Assert.Equal("/api/pull", req.RequestUri!.AbsolutePath);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new AsyncOnlyStreamContent(stream),
+            };
+        });
+
+        var client = new OllamaClient("http://127.0.0.1:11434", handler);
+        var updates = new List<OllamaPullProgress>();
+        await client.PullModelAsync("qwen2.5vl:7b", new SynchronousProgress<OllamaPullProgress>(updates.Add));
+
+        Assert.Equal(3, updates.Count);
+        Assert.Equal(50.0, updates[1].Percent, precision: 1);
+        Assert.Equal(100.0, updates[2].Percent);
+    }
+
+    [Fact]
+    public async Task OllamaClient_PullModelAsync_CancelsPromptlyWhileWaitingForNextChunk()
+    {
+        using var stream = new AsyncOnlyStream(["{\"status\":\"pulling manifest\"}\n"], stallAtEnd: true);
+        using var handler = new StubHttpHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new AsyncOnlyStreamContent(stream),
+        });
+
+        var client = new OllamaClient("http://127.0.0.1:11434", handler);
+        using var cts = new CancellationTokenSource();
+        var progress = new SynchronousProgress<OllamaPullProgress>(_ => cts.CancelAfter(50));
+
+        var pullTask = client.PullModelAsync("qwen2.5vl:7b", progress, cts.Token);
+        var completed = await Task.WhenAny(pullTask, Task.Delay(TimeSpan.FromSeconds(2)));
+        Assert.Same(pullTask, completed);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pullTask);
+    }
+
+    private sealed class AsyncOnlyStream(IEnumerable<string> chunks, bool stallAtEnd) : Stream
+    {
+        private readonly Queue<byte[]> _chunks = new(chunks.Select(System.Text.Encoding.UTF8.GetBytes));
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) =>
+            throw new InvalidOperationException("Synchronous Read blocks caller thread");
+        public override int Read(Span<byte> buffer) =>
+            throw new InvalidOperationException("Synchronous Read blocks caller thread");
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_chunks.Count > 0)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                var next = _chunks.Dequeue();
+                var copyLen = Math.Min(next.Length, buffer.Length);
+                next.AsMemory(0, copyLen).CopyTo(buffer);
+                if (copyLen < next.Length)
+                {
+                    var remaining = next[copyLen..];
+                    var reordered = new Queue<byte[]>();
+                    reordered.Enqueue(remaining);
+                    while (_chunks.Count > 0) reordered.Enqueue(_chunks.Dequeue());
+                    while (reordered.Count > 0) _chunks.Enqueue(reordered.Dequeue());
+                }
+                return copyLen;
+            }
+
+            if (stallAtEnd)
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class AsyncOnlyStreamContent(Stream stream) : HttpContent
+    {
+        protected override Task<Stream> CreateContentReadStreamAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(stream);
+        protected override Stream CreateContentReadStream(CancellationToken cancellationToken) => stream;
+        protected override Task SerializeToStreamAsync(Stream target, System.Net.TransportContext? context) =>
+            stream.CopyToAsync(target);
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     private sealed class SynchronousProgress<T>(Action<T> report) : IProgress<T>

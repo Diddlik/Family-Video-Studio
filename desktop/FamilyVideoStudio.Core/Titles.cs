@@ -267,6 +267,38 @@ public static class TitleRenderer
         titles is { Count: > 0 } ? BuildAss(Events(titles, FilmSegments(clips, fps), fps)) : null;
 
     /// <summary>
+    /// Preview-only ASS dialogue lines showing whether each moment of the Original timeline is kept or cut away.
+    /// Colors use ASS BGR order: green #154D38 = &amp;H384D15&amp;, red #8C1D18 = &amp;H181D8C&amp;.
+    /// </summary>
+    public static string BuildOriginalStatusAssEvents(DraftDocument draft, SyncReport sync)
+    {
+        var fps = Math.Max(1, sync.Fps);
+        var origin = sync.StartFrame;
+        var sb = new StringBuilder();
+        var spans = new List<(int Start, int End, bool Kept)>();
+        foreach (var clip in draft.Video)
+            if (clip.EndFrame > clip.StartFrame)
+                spans.Add((clip.StartFrame, clip.EndFrame, true));
+        foreach (var cut in draft.Cuts)
+            if (cut.EndFrame > cut.StartFrame)
+                spans.Add((cut.StartFrame, cut.EndFrame, false));
+
+        foreach (var (start, end, kept) in spans.OrderBy(s => s.Start))
+        {
+            var t0 = Time((start - origin) / (double)fps);
+            var t1 = Time((end - origin) / (double)fps);
+            if (t0 == t1) continue;
+            var bg = kept ? "&H384D15&" : "&H181D8C&";
+            var label = kept ? "✓ IM ENDCLIP" : "✕ WEGGESCHNITTEN";
+            sb.Append($"Dialogue: 99,{t0},{t1},Box,,0,0,0,,")
+              .Append($"{{\\an9\\pos(1880,42)\\fnSegoe UI\\fs36\\b1\\c&HFFFFFF&\\3c{bg}\\bord12\\shad0}}")
+              .Append(label)
+              .Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// Sample points of an animated event: every <see cref="SampleMs"/>, at every keyframe and at the fade edges,
     /// as (title ms from, title ms to, film s from, film s to).
     /// </summary>

@@ -248,13 +248,93 @@ public static class ConcertDraftEngine
         return CompactVideo(draft.Video.Concat(fill));
     }
 
-    public static void ApplyCut(ProjectDocument project, int startFrame, int endFrame, string kind = "break")
+    public static void ApplyCut(ProjectDocument project, int startFrame, int endFrame, string kind = "break", bool allowUnlockMusic = false)
     {
         var report = RequireTimeline(project);
         var draft = RequireDraft(project);
         CheckSpan(startFrame, endFrame, report);
+        if (allowUnlockMusic)
+            draft.Sections = RelabelMusic(draft.Sections, startFrame, endFrame, kind);
         ApplyCutInternal(draft, report, startFrame, endFrame, kind);
         FinalizeDraft(project, draft, report);
+    }
+
+    /// <summary>Valid frame limits for dragging either the start or end edge of an existing cut.</summary>
+    public static (int MinFrame, int MaxFrame)? GetCutEdgeLimits(ProjectDocument project, int cutIndex, bool isStartEdge)
+    {
+        var report = project.Synchronization;
+        var draft = project.Draft;
+        if (report is null || draft is null || cutIndex < 0 || cutIndex >= draft.Cuts.Count) return null;
+        var cut = draft.Cuts[cutIndex];
+        var prevLimit = cutIndex > 0 ? draft.Cuts[cutIndex - 1].EndFrame + 1 : report.StartFrame + 1;
+        var nextLimit = cutIndex + 1 < draft.Cuts.Count ? draft.Cuts[cutIndex + 1].StartFrame - 1 : report.EndFrame - 1;
+        if (isStartEdge)
+            return (Math.Min(prevLimit, cut.EndFrame), cut.EndFrame);
+        return (cut.StartFrame, Math.Max(cut.StartFrame, nextLimit));
+    }
+
+    /// <summary>
+    /// Moves either edge of an existing cut: pulling outward cuts more, pulling inward restores part (or all) of the cut.
+    /// </summary>
+    public static void MoveCutEdge(ProjectDocument project, int cutIndex, bool isStartEdge, int newFrame, string kind = "break", bool allowUnlockMusic = false)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        if (cutIndex < 0 || cutIndex >= draft.Cuts.Count)
+            throw new InvalidOperationException("Die ausgewählte Kürzung wurde nicht gefunden.");
+        var cut = draft.Cuts[cutIndex];
+        var limits = GetCutEdgeLimits(project, cutIndex, isStartEdge)!.Value;
+        var target = Math.Clamp(newFrame, limits.MinFrame, limits.MaxFrame);
+
+        if (isStartEdge)
+        {
+            if (target < cut.StartFrame)
+            {
+                if (allowUnlockMusic)
+                    draft.Sections = RelabelMusic(draft.Sections, target, cut.StartFrame, kind);
+                ApplyCutInternal(draft, report, target, cut.StartFrame, kind);
+            }
+            else if (target > cut.StartFrame)
+            {
+                ApplyRestoreInternal(project, draft, report, cut.StartFrame, target);
+            }
+        }
+        else
+        {
+            if (target > cut.EndFrame)
+            {
+                if (allowUnlockMusic)
+                    draft.Sections = RelabelMusic(draft.Sections, cut.EndFrame, target, kind);
+                ApplyCutInternal(draft, report, cut.EndFrame, target, kind);
+            }
+            else if (target < cut.EndFrame)
+            {
+                ApplyRestoreInternal(project, draft, report, target, cut.EndFrame);
+            }
+        }
+        FinalizeDraft(project, draft, report);
+    }
+
+    private static List<SectionSpan> RelabelMusic(List<SectionSpan> sections, int first, int last, string newKind)
+    {
+        var updated = new List<SectionSpan>();
+        foreach (var sec in sections)
+        {
+            if (sec.EndFrame <= first || last <= sec.StartFrame || sec.Kind != "music")
+            {
+                AppendSection(updated, sec.Clone());
+                continue;
+            }
+            var parts = new[]
+            {
+                (sec.StartFrame, Math.Min(first, sec.EndFrame), "music"),
+                (Math.Max(sec.StartFrame, first), Math.Min(sec.EndFrame, last), "protected"),
+                (Math.Max(sec.StartFrame, last), sec.EndFrame, "music"),
+            };
+            foreach (var (l, r, lbl) in parts)
+                if (l < r) AppendSection(updated, new SectionSpan { StartFrame = l, EndFrame = r, Kind = lbl });
+        }
+        return updated;
     }
 
     public static void TrimEdge(ProjectDocument project, string edge, int frame, string kind = "break")
@@ -294,6 +374,20 @@ public static class ConcertDraftEngine
         var draft = RequireDraft(project);
         CheckSpan(startFrame, endFrame, report);
         ApplyRestoreInternal(project, draft, report, startFrame, endFrame);
+        FinalizeDraft(project, draft, report);
+    }
+
+    public static void RestoreCuts(ProjectDocument project, IEnumerable<(int StartFrame, int EndFrame)> spans)
+    {
+        var report = RequireTimeline(project);
+        var draft = RequireDraft(project);
+        var valid = spans.Where(s => s.StartFrame < s.EndFrame).ToList();
+        if (valid.Count == 0) return;
+        foreach (var (startFrame, endFrame) in valid)
+        {
+            CheckSpan(startFrame, endFrame, report);
+            ApplyRestoreInternal(project, draft, report, startFrame, endFrame);
+        }
         FinalizeDraft(project, draft, report);
     }
 

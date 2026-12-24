@@ -179,6 +179,13 @@ public partial class MainWindow
         items.Add(new Separator());
         if (_project.Draft.Cuts.FirstOrDefault(c => frame >= c.StartFrame && frame < c.EndFrame) is { } cut)
         {
+            var inspect = new MenuItem
+            {
+                Header = "🔍 Warum entfernt? / Clips daraus wählen …",
+            };
+            inspect.Click += (_, _) => _ = OpenCutInspectorAsync(cut.StartFrame, cut.EndFrame);
+            items.Add(inspect);
+
             // Ticket 13: removed ranges come back only on purpose, from here or the button inside the range.
             var restore = new MenuItem
             {
@@ -186,6 +193,31 @@ public partial class MainWindow
             };
             restore.Click += (_, _) => OnTimelineRestoreCutRequested(cut.StartFrame, cut.EndFrame);
             items.Add(restore);
+        }
+        if (ConcertDraftEngine.ShotAt(_project, frame) is { } activeShot)
+        {
+            var removeClip = new MenuItem
+            {
+                Header = $"✂ Diesen Clip entfernen ({TimeFormat.SecondsSpan(activeShot.Start, activeShot.End, _project.Synchronization.Fps)})",
+            };
+            removeClip.Click += (_, _) => RemoveRange(activeShot.Start, activeShot.End, "Clip aus dem Schnitt entfernt.");
+            items.Add(removeClip);
+        }
+        if (Timeline.Selection is { } selectedRange)
+        {
+            var removeSel = new MenuItem
+            {
+                Header = $"✂ Ausgewählten Bereich entfernen ({TimeFormat.SecondsSpan(selectedRange.Start, selectedRange.End, _project.Synchronization.Fps)})",
+            };
+            removeSel.Click += (_, _) => OnCutSelectionClick(this, new RoutedEventArgs());
+            items.Add(removeSel);
+
+            var inspectSel = new MenuItem
+            {
+                Header = $"🔍 Ausgewählten Bereich prüfen ({TimeFormat.SecondsSpan(selectedRange.Start, selectedRange.End, _project.Synchronization.Fps)}) …",
+            };
+            inspectSel.Click += (_, _) => _ = OpenCutInspectorAsync(selectedRange.Start, selectedRange.End);
+            items.Add(inspectSel);
         }
         var split = new MenuItem { Header = "Hier teilen", IsEnabled = range is not null };
         split.Click += (_, _) => ExecuteDraftEdit(

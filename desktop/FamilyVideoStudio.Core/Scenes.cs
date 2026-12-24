@@ -9,8 +9,9 @@ public sealed class SceneSpan
     public const string Speech = "speech";
     public const string Applause = "applause";
     public const string Quiet = "quiet";
+    public const string Ambient = "ambient";
 
-    public static readonly string[] Kinds = [Music, Speech, Applause, Quiet];
+    public static readonly string[] Kinds = [Music, Speech, Applause, Quiet, Ambient];
 
     [JsonPropertyName("start_frame")]
     public int StartFrame { get; set; }
@@ -34,13 +35,13 @@ public sealed class SceneSpan
 
     public static string KindLabel(string kind) => kind switch
     {
-        Music => "Musik", Speech => "Sprache / Ansage", Applause => "Applaus", Quiet => "Pause", _ => kind,
+        Music => "Musik", Speech => "Sprache / Ansage", Applause => "Applaus", Quiet => "Pause", Ambient => "Umgebung", _ => kind,
     };
 
     /// <summary>The section marking a scene proposes: music is protected, the rest may be shortened.</summary>
     public static string SectionKind(string kind) => kind switch
     {
-        Music => "music", Speech => "announcement", Applause => "applause", _ => "break",
+        Music => "music", Speech => "announcement", Applause => "applause", Ambient => "break", _ => "break",
     };
 }
 
